@@ -5,7 +5,9 @@ services:
     branch: dev
     plan: free
     buildCommand: "./render_build.sh"
-    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers $WEB_CONCURRENCY --timeout 120"
+    # --timeout must stay ABOVE the agent's own 120s turn limit, otherwise
+    # gunicorn kills the worker mid-answer instead of letting the agent give up.
+    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers $WEB_CONCURRENCY --timeout 150"
     healthCheckPath: /healthz/
     envVars:
       - key: PYTHON_VERSION
@@ -38,6 +40,17 @@ services:
       # Force Postgres in prod (never silently fall back to SQLite).
       - key: USE_SQLITE
         value: "0"
+      # --- AI Sahayak ---
+      # Gemini key for the assistant. sync:false keeps it OUT of git — set the
+      # value in the Render dashboard. Without it the app still boots, but the
+      # assistant fails on the first question.
+      - key: GOOGLE_API_KEY
+        sync: false
+      # Only WEB_CONCURRENCY workers exist (2). Allowing 2 simultaneous agent
+      # turns would let the assistant occupy BOTH and stall the whole shop app,
+      # so cap it at one and leave a worker free for ordinary pages.
+      - key: ASSISTANT_MAX_CONCURRENT_TURNS
+        value: "1"
       # Seed realistic sample data for General Store
       - key: SEED_DEMO_DATA
         value: "1"
