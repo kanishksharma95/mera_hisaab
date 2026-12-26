@@ -103,3 +103,77 @@ class SoftDeleteModel(models.Model):
         self.is_active = False
         if save:
             self.save(update_fields=["is_active", "updated_at"])
+
+
+class AssistantMessage(TenantBaseModel):
+    """One turn of an AI Sahayak conversation, stored per business + user.
+
+    The ADK runner keeps its own short-lived in-memory session, which dies with
+    the web worker. Persisting turns here means the shopkeeper's conversation
+    survives restarts, redeploys and being served by a different worker — and
+    can be rendered back into the page on load.
+    """
+
+    class Role(models.TextChoices):
+        USER = "user", "User"
+        ASSISTANT = "assistant", "Assistant"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="assistant_messages",
+    )
+    role = models.CharField(max_length=16, choices=Role.choices)
+    text = models.TextField()
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(
+                fields=["business", "user", "created_at"],
+                name="assistant_msg_scope_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.role}@{self.business_id}/{self.user_id}: {self.text[:40]}"
+
+
+class AssistantAction(TenantBaseModel):
+    """Audit record of a write the AI Sahayak attempted on a shop's behalf.
+
+    Sales, payments and voids made through the assistant are otherwise
+    indistinguishable from ones a human typed in. This records who asked, which
+    tool ran, with what arguments, and how it ended — so an unexpected change
+    can always be traced back to the conversation that caused it.
+    """
+
+    class Status(models.TextChoices):
+        SUCCESS = "success", "Success"
+        ERROR = "error", "Error"
+        FORBIDDEN = "forbidden", "Forbidden"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="assistant_actions",
+    )
+    tool = models.CharField(max_length=80, db_index=True)
+    status = models.CharField(max_length=16, choices=Status.choices, db_index=True)
+    # Arguments the model proposed, and a trimmed view of what came back.
+    arguments = models.JSONField(default=dict, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+    # The shopkeeper's own words that led to this action.
+    prompt = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["business", "-created_at"],
+                name="assistant_action_scope_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.tool} ({self.status}) by user {self.user_id}"

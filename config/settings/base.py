@@ -90,6 +90,8 @@ MIDDLEWARE = [
     # Resolves the active tenant (business) for the request. Must run AFTER
     # AuthenticationMiddleware because it relies on request.user.
     "core.middleware.CurrentBusinessMiddleware",
+    # Configurable CSP & Permissions-Policy headers (configured via env).
+    "core.middleware.SecurityHeadersMiddleware",
     # django-axes must be the LAST middleware so it can see the final request.
     "axes.middleware.AxesMiddleware",
 ]
@@ -272,6 +274,38 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = env(
+    "SECURE_REFERRER_POLICY", default="strict-origin-when-cross-origin"
+)
+
+# Configurable admin URL path (defaults to "admin/" so dev/tests work out of the box;
+# override via ADMIN_URL in production to hide /admin/ from automated scanners).
+_raw_admin_url = env("ADMIN_URL", default="admin/").strip().lstrip("/") or "admin/"
+ADMIN_URL = _raw_admin_url if _raw_admin_url.endswith("/") else f"{_raw_admin_url}/"
+
+# Content-Security-Policy & Permissions-Policy (override or set empty in .env to disable).
+CONTENT_SECURITY_POLICY = env(
+    "CONTENT_SECURITY_POLICY",
+    default=(
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: https:; "
+        "font-src 'self' data:; "
+        "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com; "
+        "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    ),
+)
+# `microphone=(self)` is required for AI Sahayak voice input (Web Speech API).
+# The browser still asks the user for permission; this only stops the header
+# from blocking the prompt outright. Override via PERMISSIONS_POLICY to disable.
+PERMISSIONS_POLICY = env(
+    "PERMISSIONS_POLICY",
+    default="camera=(), microphone=(self), geolocation=()",
+)
 
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 
@@ -298,6 +332,46 @@ APP_TAGLINE = "Apni Dukaan, Apna Hisaab."
 # KEY_ID is safe to expose to the browser (Checkout needs it). SECRET and the
 # WEBHOOK_SECRET must NEVER reach the frontend. All optional so the app runs
 # without them — gateway features simply stay disabled until configured.
+# ---------------------------------------------------------------------------
+# AI Sahayak (natural-language assistant)
+# ---------------------------------------------------------------------------
+# How many past messages are replayed into the agent + rendered on page load.
+# Keep it modest: every replayed turn costs tokens on the next request.
+ASSISTANT_HISTORY_MESSAGES = env.int("ASSISTANT_HISTORY_MESSAGES", default=20)
+
+# Hard cap on stored messages per (business, user); older ones are pruned so the
+# table cannot grow without bound. Set to 0 to keep every message forever.
+ASSISTANT_MAX_STORED_MESSAGES = env.int("ASSISTANT_MAX_STORED_MESSAGES", default=200)
+
+# Capacity guards. One agent turn can hold a web worker for up to two minutes,
+# so these keep the assistant from starving the rest of the app or running up
+# an unbounded model bill. Set either to 0 to disable that guard.
+# Concurrent turns across the whole app (counted in the shared cache):
+ASSISTANT_MAX_CONCURRENT_TURNS = env.int("ASSISTANT_MAX_CONCURRENT_TURNS", default=2)
+# Turns one business may start per minute:
+ASSISTANT_RATE_LIMIT_PER_MINUTE = env.int("ASSISTANT_RATE_LIMIT_PER_MINUTE", default=12)
+
+# Whether the assistant may actually reach the model. The test runner forces
+# this off so a test can never spend real quota or depend on a live answer.
+ASSISTANT_ALLOW_LIVE_CALLS = env.bool("ASSISTANT_ALLOW_LIVE_CALLS", default=True)
+
+# Photo input (supplier bills, handwritten khata pages). Uploads are decoded,
+# shrunk and re-encoded before they reach the model; set the size to 0 to turn
+# photo input off entirely.
+ASSISTANT_MAX_IMAGE_MB = env.int("ASSISTANT_MAX_IMAGE_MB", default=5)
+ASSISTANT_IMAGE_MAX_DIMENSION = env.int("ASSISTANT_IMAGE_MAX_DIMENSION", default=1600)
+
+# Test runner: blocks live agent calls for the whole suite.
+TEST_RUNNER = "core.test_runner.NoLiveAgentTestRunner"
+
+# Speech-recognition locales offered by the mic button, most preferred first.
+# Set to an empty value to hide voice input entirely.
+ASSISTANT_SPEECH_LANGS = [
+    code.strip()
+    for code in env.list("ASSISTANT_SPEECH_LANGS", default=["hi-IN", "en-IN"])
+    if code.strip()
+]
+
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")

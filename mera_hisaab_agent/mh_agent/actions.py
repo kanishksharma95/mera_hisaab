@@ -493,3 +493,273 @@ def void_existing_sale(*, invoice_number_or_id: str, reason: str = "") -> Dict[s
         "notes": sale.notes,
     }
 
+
+
+# ---------------------------------------------------------------------------
+# Shared resolvers
+# ---------------------------------------------------------------------------
+
+
+def _resolve_payment_method(business, name_or_code: str):
+    """Find one of the shop's payment methods by code or name.
+
+    Methods are per-business and editable, so nothing is assumed about which
+    ones exist — the caller gets a clear error listing the real options.
+    """
+    init_django()
+    from payments.models import PaymentMethod
+
+    ref = (name_or_code or "").strip()
+    qs = PaymentMethod.objects.for_business(business).filter(is_active=True)
+    if not ref:
+        return None
+
+    method = qs.filter(Q(code__iexact=ref) | Q(name__iexact=ref)).first()
+    if not method:
+        method = qs.filter(Q(code__icontains=ref) | Q(name__icontains=ref)).first()
+    if not method:
+        available = ", ".join(qs.values_list("name", flat=True)) or "none configured"
+        raise ValueError(
+            f"Payment method '{name_or_code}' not found for this shop. Available: {available}."
+        )
+    return method
+
+
+def _resolve_supplier(business, supplier_id_or_name: str):
+    """Find an active supplier by id, exact name/phone, then partial name."""
+    init_django()
+    from suppliers.models import Supplier
+
+    ref = str(supplier_id_or_name or "").strip()
+    qs = Supplier.objects.for_business(business).filter(is_active=True)
+
+    supplier = None
+    if ref.isdigit():
+        supplier = qs.filter(pk=int(ref)).first()
+    if not supplier:
+        supplier = qs.filter(Q(name__iexact=ref) | Q(phone__iexact=ref)).first()
+    if not supplier:
+        supplier = qs.filter(name__icontains=ref).first()
+    if not supplier:
+        raise ValueError(f"Supplier '{supplier_id_or_name}' not found for this shop.")
+    return supplier
+
+
+# ---------------------------------------------------------------------------
+# Expenses
+# ---------------------------------------------------------------------------
+
+
+def record_new_expense(
+    *,
+    category_name: str,
+    amount: float,
+    method: str = "",
+    spent_on: str = "",
+    note: str = "",
+) -> Dict[str, Any]:
+    """Book a shop expense through expenses.services.record_expense."""
+    require_permission("can_manage_expenses")
+    business = get_business()
+    actor = get_actor()
+    init_django()
+
+    from django.utils.dateparse import parse_date
+    from expenses.models import ExpenseCategory
+    from expenses.services import record_expense
+
+    ref = (category_name or "").strip()
+    categories = ExpenseCategory.objects.for_business(business).filter(is_active=True)
+    category = categories.filter(name__iexact=ref).first() if ref else None
+    if not category and ref:
+        category = categories.filter(name__icontains=ref).first()
+    if not category:
+        available = ", ".join(categories.values_list("name", flat=True)) or "none configured"
+        raise ValueError(
+            f"Expense category '{category_name}' not found. Available: {available}."
+        )
+
+    payment_method = _resolve_payment_method(business, method) if method else None
+
+    day = parse_date(spent_on.strip()) if spent_on else None
+    if spent_on and day is None:
+        raise ValueError(f"'{spent_on}' is not a valid date. Use YYYY-MM-DD.")
+
+    expense = record_expense(
+        business=business,
+        category=category,
+        amount=Decimal(str(amount)),
+        method=payment_method,
+        spent_on=day,
+        note=note,
+        user=actor,
+    )
+
+    return {
+        "id": expense.id,
+        "amount": str(expense.amount),
+        "category": category.name,
+        "method": payment_method.name if payment_method else None,
+        "spent_on": expense.spent_on.isoformat(),
+        "note": expense.note,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Suppliers
+# ---------------------------------------------------------------------------
+
+
+def create_new_supplier(
+    *,
+    name: str,
+    phone: str = "",
+    email: str = "",
+    address: str = "",
+    gst_number: str = "",
+    notes: str = "",
+) -> Dict[str, Any]:
+    """Add a supplier to the shop's vendor list."""
+    require_permission("can_manage_suppliers")
+    business = get_business()
+    init_django()
+
+    from suppliers.services import create_supplier
+
+    supplier = create_supplier(
+        business=business,
+        name=name,
+        phone=phone,
+        email=email,
+        address=address,
+        gst_number=gst_number,
+        notes=notes,
+    )
+
+    return {
+        "id": supplier.id,
+        "name": supplier.name,
+        "phone": supplier.phone,
+        "amount_payable": str(supplier.current_balance),
+    }
+
+
+def record_supplier_payment(
+    *,
+    supplier_id_or_name: str,
+    amount: float,
+    method: str = "",
+    description: str = "",
+) -> Dict[str, Any]:
+    """Pay a supplier through suppliers.services.record_payment (reduces payable)."""
+    require_permission("can_manage_suppliers")
+    business = get_business()
+    actor = get_actor()
+    init_django()
+
+    from suppliers.services import record_payment
+
+    supplier = _resolve_supplier(business, supplier_id_or_name)
+    entry = record_payment(
+        supplier=supplier,
+        amount=Decimal(str(amount)),
+        description=description,
+        method=(method or "").strip(),
+        user=actor,
+    )
+
+    supplier.refresh_from_db()
+    return {
+        "supplier": supplier.name,
+        "amount_paid": str(entry.amount),
+        "balance_after": str(entry.balance_after),
+        "amount_payable": str(supplier.current_balance),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Purchases
+# ---------------------------------------------------------------------------
+
+
+def record_new_purchase(
+    *,
+    items: List[Dict[str, Any]],
+    supplier_id_or_name: Optional[str] = None,
+    cash_amount: float = 0.0,
+    payment_method: str = "",
+    order_discount: float = 0.0,
+    supplier_invoice: str = "",
+    notes: str = "",
+) -> Dict[str, Any]:
+    """Record incoming stock through purchases.services.create_purchase.
+
+    `items` format: [{"product_id_or_name": "...", "quantity": 10, "unit_cost": 42.0}]
+    """
+    require_permission("can_manage_inventory")
+    business = get_business()
+    actor = get_actor()
+    init_django()
+
+    from products.models import Product
+    from purchases.services import create_purchase
+
+    if not items:
+        raise ValueError("At least one product is required for a purchase.")
+
+    supplier = (
+        _resolve_supplier(business, supplier_id_or_name) if supplier_id_or_name else None
+    )
+
+    service_items = []
+    for item in items:
+        ref = str(item.get("product_id_or_name") or item.get("product") or "").strip()
+        qs = Product.objects.for_business(business).filter(is_active=True)
+        product = None
+        if ref.isdigit():
+            product = qs.filter(pk=int(ref)).first()
+        if not product:
+            product = qs.filter(
+                Q(name__iexact=ref) | Q(sku__iexact=ref) | Q(barcode__iexact=ref)
+            ).first()
+        if not product:
+            product = qs.filter(name__icontains=ref).first()
+        if not product:
+            raise ValueError(f"Product '{ref}' not found in active inventory.")
+
+        cost = item.get("unit_cost")
+        service_items.append({
+            "product": product,
+            "quantity": Decimal(str(item.get("quantity", 1))),
+            "unit_cost": Decimal(str(cost)) if cost is not None else product.purchase_price,
+            "discount": Decimal(str(item.get("discount", 0) or 0)),
+        })
+
+    payments = []
+    paid = Decimal(str(cash_amount or 0))
+    if paid > 0:
+        method = _resolve_payment_method(business, payment_method or "cash")
+        if method is None:
+            raise ValueError("A payment method is required to record money paid.")
+        payments.append({"method": method, "amount": paid})
+
+    purchase = create_purchase(
+        business=business,
+        user=actor,
+        items=service_items,
+        supplier=supplier,
+        order_discount=Decimal(str(order_discount or 0)),
+        payments=payments,
+        supplier_invoice=supplier_invoice,
+        notes=notes or "Created via AI Sahayak",
+    )
+
+    return {
+        "id": purchase.id,
+        "number": purchase.number,
+        "supplier": purchase.supplier.name if purchase.supplier else "Unknown",
+        "total": str(purchase.total),
+        "paid_amount": str(purchase.paid_amount),
+        "due_amount": str(purchase.due_amount),
+        "payment_status": purchase.payment_status,
+    }

@@ -19,7 +19,7 @@ admin.site.index_title = "Platform administration"
 
 urlpatterns = [
     path("healthz/", core_views.healthz, name="healthz"),
-    path("admin/", admin.site.urls),
+    path(settings.ADMIN_URL, admin.site.urls),
     path("accounts/", include("accounts.urls")),
     path("products/", include("products.urls")),
     path("inventory/", include("inventory.urls")),

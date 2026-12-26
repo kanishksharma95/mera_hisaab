@@ -47,3 +47,43 @@ def record_payment(*, supplier, amount, description="", method="", reference="",
         amount=amount, description=description or "Payment made",
         reference=reference, method=method, user=user,
     )
+
+
+def create_supplier(
+    *,
+    business,
+    name,
+    phone="",
+    email="",
+    address="",
+    gst_number="",
+    notes="",
+):
+    """Create a supplier profile.
+
+    The payable balance starts at 0 and only ever moves through ledger entries
+    (``post_entry`` / ``record_bill`` / ``record_payment``), never by assignment.
+    """
+    from django.core.exceptions import ValidationError
+
+    name = (name or "").strip()
+    if not name:
+        raise ValidationError("Supplier name is required.")
+
+    duplicate = (
+        Supplier.objects.for_business(business)
+        .filter(is_active=True, name__iexact=name)
+        .exists()
+    )
+    if duplicate:
+        raise ValidationError(f"Supplier '{name}' already exists for this shop.")
+
+    return Supplier.objects.create(
+        business=business,
+        name=name,
+        phone=(phone or "").strip(),
+        email=(email or "").strip(),
+        address=(address or "").strip(),
+        gst_number=(gst_number or "").strip(),
+        notes=(notes or "").strip(),
+    )

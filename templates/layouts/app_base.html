@@ -3,6 +3,10 @@
 
 {% block body_class %}mh-app{% endblock %}
 
+{% block layout_head %}
+<link rel="stylesheet" href="{% static 'css/assistant.css' %}">
+{% endblock %}
+
 {% block body %}
 <div class="mh-shell">
   {% include "components/sidebar.html" %}
@@ -17,4 +21,8 @@
 
   {% include "components/bottom_nav.html" %}
 </div>
+{# The dedicated assistant page is the same chat, so it skips the widget. #}
+{% if current_business and request.resolver_match.view_name != "core:ai_assistant" %}
+  {% include "components/assistant_widget.html" %}
+{% endif %}
 {% endblock %}

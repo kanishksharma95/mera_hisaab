@@ -1,162 +1,16 @@
 {% extends "layouts/app_base.html" %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}{% trans "AI Sahayak" %}{% endblock %}
 
 {% block extra_head %}
-<style>
-  /* ============ AI Sahayak chat ============ */
-  .mh-ai {
-    --ai-grad: linear-gradient(135deg, #14b8a6 0%, var(--mh-primary) 55%, var(--mh-primary-dark) 100%);
-    --ai-user: linear-gradient(135deg, var(--mh-primary), var(--mh-primary-dark));
-    --ai-glow: rgba(15, 118, 110, .35);
-    position: relative;
-    display: flex; flex-direction: column;
-    height: calc(100dvh - 148px); min-height: 480px;
-    max-width: 880px; margin: 0 auto;
-    background: var(--mh-card-bg);
-    border: 1px solid var(--mh-border);
-    border-radius: calc(var(--mh-radius) + 6px);
-    box-shadow: var(--mh-shadow-lg);
-    overflow: hidden;
-  }
-  @media (max-width: 991.98px) { .mh-ai { height: calc(100dvh - 176px); border-radius: var(--mh-radius); } }
-
-  /* ---- Header ---- */
-  .mh-ai-head {
-    position: relative; z-index: 2;
-    display: flex; align-items: center; gap: .8rem;
-    padding: .9rem 1.15rem;
-    color: #fff;
-    background: var(--ai-grad);
-    background-size: 180% 180%;
-    animation: mhGrad 12s ease infinite;
-    box-shadow: 0 6px 18px -8px var(--ai-glow);
-  }
-  @keyframes mhGrad { 0%{background-position:0% 50%} 50%{background-position:100% 50%} 100%{background-position:0% 50%} }
-  .mh-ai-ava {
-    flex: 0 0 auto; width: 44px; height: 44px; border-radius: 14px;
-    display: grid; place-items: center; font-size: 1.3rem; color: #fff;
-    background: rgba(255, 255, 255, .18);
-    backdrop-filter: blur(4px);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25);
-  }
-  .mh-ai-head h5 { margin: 0; font-weight: 700; line-height: 1.15; letter-spacing: .2px; }
-  .mh-ai-head .sub { font-size: .8rem; opacity: .92; display: flex; align-items: center; gap: .4rem; margin-top: 1px; }
-  .mh-ai-dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80;
-               box-shadow: 0 0 0 0 rgba(74, 222, 128, .6); animation: mhPulse 2s infinite; }
-  @keyframes mhPulse { 0%{box-shadow:0 0 0 0 rgba(74,222,128,.6)} 70%{box-shadow:0 0 0 7px rgba(74,222,128,0)} 100%{box-shadow:0 0 0 0 rgba(74,222,128,0)} }
-  .mh-ai-clear {
-    margin-left: auto; width: 38px; height: 38px; border-radius: 11px;
-    border: 0; color: #fff; background: rgba(255, 255, 255, .16);
-    display: grid; place-items: center; font-size: 1rem;
-    transition: background .15s ease, transform .15s ease;
-  }
-  .mh-ai-clear:hover { background: rgba(255, 255, 255, .28); transform: rotate(-35deg); }
-
-  /* ---- Message log ---- */
-  .mh-ai-log {
-    flex: 1 1 auto; overflow-y: auto; padding: 1.2rem 1.1rem; scroll-behavior: smooth;
-    background:
-      radial-gradient(circle at 20% 0%, rgba(20, 184, 166, .06), transparent 42%),
-      radial-gradient(circle at 90% 100%, rgba(15, 118, 110, .05), transparent 40%);
-  }
-  .mh-ai-log::-webkit-scrollbar { width: 8px; }
-  .mh-ai-log::-webkit-scrollbar-thumb { background: var(--mh-border); border-radius: 8px; }
-  .mh-ai-log::-webkit-scrollbar-thumb:hover { background: var(--mh-text-muted); }
-
-  .mh-row { display: flex; gap: .55rem; margin-bottom: 1.05rem; align-items: flex-end; animation: mhIn .3s cubic-bezier(.2,.8,.2,1); }
-  .mh-row.user { flex-direction: row-reverse; }
-  @keyframes mhIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
-
-  .mh-mini-ava {
-    flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px;
-    display: grid; place-items: center; font-size: .9rem; color: #fff; background: var(--ai-user);
-    box-shadow: 0 3px 8px -2px var(--ai-glow);
-  }
-  .mh-row.user .mh-mini-ava { background: linear-gradient(135deg, #64748b, #475569); box-shadow: none; }
-
-  .mh-bubble {
-    max-width: 80%; padding: .7rem .95rem; border-radius: 18px;
-    line-height: 1.55; font-size: .95rem; word-wrap: break-word; overflow-wrap: anywhere;
-  }
-  .mh-row.bot .mh-bubble {
-    background: var(--mh-card-bg); color: var(--mh-text);
-    border: 1px solid var(--mh-border); border-bottom-left-radius: 6px;
-    box-shadow: var(--mh-shadow-sm);
-  }
-  .mh-row.user .mh-bubble {
-    background: var(--ai-user); color: #fff; border-bottom-right-radius: 6px;
-    box-shadow: 0 6px 16px -4px var(--ai-glow);
-  }
-  .mh-bubble p { margin: 0 0 .5rem; } .mh-bubble p:last-child { margin-bottom: 0; }
-  .mh-bubble ul, .mh-bubble ol { margin: .3rem 0 .5rem; padding-left: 1.25rem; }
-  .mh-bubble li { margin-bottom: .25rem; }
-  .mh-bubble code { background: rgba(127, 127, 127, .18); padding: .05rem .35rem; border-radius: 6px; font-size: .88em; }
-  .mh-row.user .mh-bubble code { background: rgba(255, 255, 255, .22); }
-  .mh-time { font-size: .68rem; color: var(--mh-text-muted); margin: .25rem .35rem 0; }
-  .mh-row.user .mh-time { text-align: right; }
-
-  /* ---- Typing dots ---- */
-  .mh-typing { display: inline-flex; gap: 4px; padding: .25rem .1rem; }
-  .mh-typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--mh-primary); opacity: .5; animation: mhBlink 1.2s infinite; }
-  .mh-typing span:nth-child(2){ animation-delay: .2s; } .mh-typing span:nth-child(3){ animation-delay: .4s; }
-  @keyframes mhBlink { 0%,60%,100%{ transform: translateY(0); opacity:.4 } 30%{ transform: translateY(-5px); opacity:1 } }
-
-  /* ---- Welcome / empty state ---- */
-  .mh-ai-welcome { text-align: center; margin: auto; max-width: 500px; padding: 1rem .5rem; }
-  .mh-ai-welcome .big {
-    width: 76px; height: 76px; border-radius: 22px; margin: 0 auto 1rem;
-    display: grid; place-items: center; font-size: 2.3rem; color: #fff; background: var(--ai-grad);
-    background-size: 160% 160%; animation: mhGrad 10s ease infinite, mhFloat 4s ease-in-out infinite;
-    box-shadow: 0 14px 30px -8px var(--ai-glow);
-  }
-  @keyframes mhFloat { 0%,100%{ transform: translateY(0) } 50%{ transform: translateY(-7px) } }
-  .mh-ai-welcome h4 { font-weight: 700; margin-bottom: .4rem; }
-  .mh-chips { display: flex; flex-wrap: wrap; gap: .55rem; justify-content: center; margin-top: 1.25rem; }
-  .mh-chip {
-    cursor: pointer; border: 1px solid var(--mh-border); background: var(--mh-card-bg);
-    color: var(--mh-text); border-radius: 999px; padding: .55rem 1rem; font-size: .86rem; font-weight: 500;
-    display: inline-flex; align-items: center; gap: .45rem; transition: all .18s ease;
-    box-shadow: var(--mh-shadow-sm);
-  }
-  .mh-chip:hover { border-color: var(--mh-primary); color: var(--mh-primary); transform: translateY(-2px); box-shadow: var(--mh-shadow-md); }
-  .mh-chip i { color: var(--mh-primary); }
-  .mh-chip:hover i { transform: scale(1.1); }
-
-  /* ---- Composer ---- */
-  .mh-ai-foot { border-top: 1px solid var(--mh-border); padding: .8rem .9rem .65rem; background: var(--mh-card-bg); }
-  .mh-composer {
-    display: flex; align-items: flex-end; gap: .5rem;
-    background: var(--mh-bg); border: 1.5px solid var(--mh-border); border-radius: 24px; padding: .35rem .35rem .35rem 1rem;
-    transition: border-color .15s ease, box-shadow .15s ease;
-  }
-  .mh-composer:focus-within { border-color: var(--mh-primary); box-shadow: 0 0 0 4px rgba(15, 118, 110, .12); }
-  .mh-composer textarea {
-    flex: 1 1 auto; border: 0; background: transparent; resize: none; outline: none;
-    color: var(--mh-text); font-size: .95rem; line-height: 1.45; max-height: 120px; padding: .5rem 0;
-  }
-  .mh-composer textarea::placeholder { color: var(--mh-text-muted); }
-  .mh-send {
-    flex: 0 0 auto; width: 42px; height: 42px; border-radius: 50%; border: 0; color: #fff;
-    background: var(--ai-user); display: grid; place-items: center; font-size: 1.1rem;
-    box-shadow: 0 5px 14px -4px var(--ai-glow);
-    transition: transform .12s ease, opacity .12s ease, box-shadow .12s ease;
-  }
-  .mh-send:hover:not(:disabled) { transform: scale(1.08); box-shadow: 0 7px 18px -4px var(--ai-glow); }
-  .mh-send:active:not(:disabled) { transform: scale(.96); }
-  .mh-send:disabled { opacity: .55; cursor: not-allowed; }
-  .mh-send .spin { display: none; }
-  .mh-send.loading .ic { display: none; }
-  .mh-send.loading .spin { display: inline-block; animation: mhSpin .7s linear infinite; }
-  @keyframes mhSpin { to { transform: rotate(360deg); } }
-  .mh-ai-hint { font-size: .72rem; color: var(--mh-text-muted); text-align: center; margin-top: .5rem; }
-  .mh-ai-hint i { color: var(--mh-warning); }
-</style>
+<link rel="stylesheet" href="{% static 'css/assistant.css' %}">
 {% endblock %}
 
 {% block content %}
 <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+{{ chat_history|json_script:"chatHistory" }}
+{{ speech_langs|json_script:"speechLangs" }}
 
 <div class="mh-ai">
   <!-- Header -->
@@ -173,7 +27,7 @@
 
   <!-- Messages -->
   <div id="chatLog" class="mh-ai-log">
-    <div id="welcome" class="mh-ai-welcome">
+    <div data-assistant-welcome class="mh-ai-welcome">
       <div class="big"><i class="bi bi-robot"></i></div>
       <h4>{% trans "Namaste! 🙏" %}</h4>
       <p class="text-muted mb-0">
@@ -191,14 +45,36 @@
   <!-- Composer -->
   <div class="mh-ai-foot">
     {# NOTE: no <form> + submit button on purpose — a native submit reloads the PWA page. #}
+    {% if photos_enabled %}
+    <div id="chatAttach" class="mh-attach-preview"></div>
+    <input type="file" id="chatFile" class="d-none" accept="image/*" capture="environment">
+    {% endif %}
     <div class="mh-composer">
       <textarea id="chatInput" rows="1" maxlength="2000"
                 placeholder="{% trans 'Yahaan likhiye…  (Enter se bhejein)' %}"></textarea>
+      {% if photos_enabled %}
+      <button type="button" id="chatAttachBtn" class="mh-attach"
+              aria-label="{% trans 'Bill ya khata ki photo bhejein' %}"
+              title="{% trans 'Bill ya khata ki photo bhejein' %}">
+        <i class="bi bi-camera-fill"></i>
+      </button>
+      {% endif %}
+      <button id="micBtn" type="button" class="mh-mic d-none" aria-label="{% trans 'Bol kar likhein' %}"
+              title="{% trans 'Bol kar likhein' %}">
+        <i class="bi bi-mic-fill"></i>
+      </button>
       <button id="chatSend" type="button" class="mh-send" aria-label="{% trans 'Send' %}">
         <i class="bi bi-send-fill ic"></i>
         <i class="bi bi-arrow-repeat spin"></i>
       </button>
     </div>
+    {% if speech_langs|length > 1 %}
+    <div class="text-center mt-2">
+      <select id="speechLang" class="mh-lang" aria-label="{% trans 'Bolne ki bhasha' %}">
+        {% for code in speech_langs %}<option value="{{ code }}">{{ code }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
     <div class="mh-ai-hint">
       <i class="bi bi-shield-check"></i>
       {% trans "Likhne/badalne wale kaam (sale, jama, naya item) par AI pehle confirmation maangega." %}
@@ -208,140 +84,46 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{% static 'js/assistant.js' %}"></script>
 <script>
 (function () {
-  const csrf = document.getElementById("csrfToken").value;
-  const chatUrl = "{% url 'core:ai_chat' %}";
-  const log = document.getElementById("chatLog");
-  const input = document.getElementById("chatInput");
-  const sendBtn = document.getElementById("chatSend");
-  let busy = false;
-
-  function welcomeEl() { return document.getElementById("welcome"); }
-  function scrollDown() { log.scrollTop = log.scrollHeight; }
-  function nowTime() {
-    return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }
-
-  function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, c => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-    }[c]));
-  }
-
-  // Light, SAFE markdown: escape first, then bold / code / bullet + numbered lists.
-  function formatReply(raw) {
-    const inline = (s) => escapeHtml(s)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
-
-    const lines = raw.split(/\r?\n/);
-    let html = "", list = null; // list = 'ul' | 'ol' | null
-    const closeList = () => { if (list) { html += `</${list}>`; list = null; } };
-
-    for (let line of lines) {
-      const t = line.trim();
-      const ul = t.match(/^[-*•]\s+(.*)$/);
-      const ol = t.match(/^\d+[.)]\s+(.*)$/);
-      if (ul) { if (list !== "ul") { closeList(); html += "<ul>"; list = "ul"; } html += `<li>${inline(ul[1])}</li>`; }
-      else if (ol) { if (list !== "ol") { closeList(); html += "<ol>"; list = "ol"; } html += `<li>${inline(ol[1])}</li>`; }
-      else if (t === "") { closeList(); }
-      else { closeList(); html += `<p>${inline(t)}</p>`; }
-    }
-    closeList();
-    return html || `<p>${inline(raw)}</p>`;
-  }
-
-  function addMessage(content, who) {
-    const w = welcomeEl(); if (w) w.remove();
-    const row = document.createElement("div");
-    row.className = "mh-row " + who;
-    const ava = who === "user"
-      ? '<div class="mh-mini-ava"><i class="bi bi-person-fill"></i></div>'
-      : '<div class="mh-mini-ava"><i class="bi bi-robot"></i></div>';
-    const body = who === "user" ? "<p>" + escapeHtml(content) + "</p>" : formatReply(content);
-    row.innerHTML = ava +
-      `<div><div class="mh-bubble">${body}</div>` +
-      `<div class="mh-time">${nowTime()}</div></div>`;
-    log.appendChild(row);
-    scrollDown();
-  }
-
-  function addTyping() {
-    const row = document.createElement("div");
-    row.className = "mh-row bot";
-    row.id = "typingRow";
-    row.innerHTML = '<div class="mh-mini-ava"><i class="bi bi-robot"></i></div>' +
-      '<div class="mh-bubble"><span class="mh-typing"><span></span><span></span><span></span></span></div>';
-    log.appendChild(row);
-    scrollDown();
-    return row;
-  }
-
-  function setBusy(state) {
-    busy = state;
-    input.disabled = state;
-    sendBtn.disabled = state;
-    sendBtn.classList.toggle("loading", state);
-  }
-
-  async function send(message) {
-    message = (message || "").trim();
-    if (!message || busy) return;
-    addMessage(message, "user");
-    input.value = ""; autoGrow();
-    setBusy(true);
-    const typing = addTyping();
-    try {
-      const res = await fetch(chatUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
-        body: JSON.stringify({ message }),
-      });
-      const data = await res.json().catch(() => ({}));
-      typing.remove();
-      addMessage(res.ok && data.reply ? data.reply : (data.error || "Kuch gadbad ho gayi. Dobara koshish karein."), "bot");
-    } catch (e) {
-      typing.remove();
-      addMessage("Network error. Internet check karke dobara koshish karein.", "bot");
-    } finally {
-      setBusy(false);
-      input.focus();
-    }
-  }
-
-  function autoGrow() {
-    input.style.height = "auto";
-    input.style.height = Math.min(input.scrollHeight, 120) + "px";
-  }
-
-  // Send button (type=button → never submits/reloads the page).
-  sendBtn.addEventListener("click", function (e) {
-    e.preventDefault();
-    send(input.value);
-  });
-
-  // Enter to send, Shift+Enter for newline.
-  input.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input.value); }
-  });
-  input.addEventListener("input", autoGrow);
-
-  // Quick-start chips.
-  document.addEventListener("click", function (e) {
-    const chip = e.target.closest(".mh-chip");
-    if (chip) send(chip.getAttribute("data-q"));
-  });
-
-  // Clear chat.
-  document.getElementById("clearChat").addEventListener("click", function () {
-    if (busy) return;
-    log.querySelectorAll(".mh-row").forEach(r => r.remove());
-    if (!welcomeEl()) location.reload();
-  });
-
-  input.focus();
+  // Labels and URLs are resolved by Django here; assistant.js stays generic.
+  window.MeraHisaabAssistant.init({
+    csrf: document.getElementById("csrfToken").value,
+    urls: {
+      chat: "{% url 'core:ai_chat' %}",
+      stream: "{% url 'core:ai_chat_stream' %}",
+      clear: "{% url 'core:ai_chat_clear' %}"
+    },
+    nodes: {
+      log: document.getElementById("chatLog"),
+      input: document.getElementById("chatInput"),
+      send: document.getElementById("chatSend"),
+      mic: document.getElementById("micBtn"),
+      lang: document.getElementById("speechLang"),
+      clear: document.getElementById("clearChat"),
+      attach: document.getElementById("chatAttachBtn"),
+      file: document.getElementById("chatFile"),
+      preview: document.getElementById("chatAttach")
+    },
+    maxImageBytes: {{ max_image_bytes }},
+    labels: {
+      confirmTitle: "{% trans 'Confirm karein' %}",
+      confirmYes: "{% trans 'Haan, kar do' %}",
+      confirmNo: "{% trans 'Rehne do' %}",
+      confirmedNote: "{% trans 'Confirm kiya gaya' %}",
+      cancelledNote: "{% trans 'Cancel kiya gaya' %}",
+      genericError: "{% trans 'Kuch gadbad ho gayi. Dobara koshish karein.' %}",
+      networkError: "{% trans 'Network error. Internet check karke dobara koshish karein.' %}",
+      photoSent: "{% trans 'Photo bheji' %}",
+      removePhoto: "{% trans 'Photo hatayein' %}",
+      photoTooBig: "{% trans 'Photo bahut badi hai. Chhoti photo bhejein.' %}",
+      photoUnreadable: "{% trans 'Yeh photo padhi nahi ja saki. Dobara kheenchein.' %}"
+    },
+    speechLangs: JSON.parse(document.getElementById("speechLangs").textContent),
+    history: JSON.parse(document.getElementById("chatHistory").textContent),
+    reloadOnClear: true
+  }).focus();
 })();
 </script>
 {% endblock %}

@@ -24,10 +24,15 @@ WRITE_TOOLS = {
     "create_product_tool": "can_manage_inventory",
     "update_product_tool": "can_manage_inventory",
     "deactivate_product_tool": "can_manage_inventory",
+    "record_expense_tool": "can_manage_expenses",
+    "create_supplier_tool": "can_manage_suppliers",
+    "record_supplier_payment_tool": "can_manage_suppliers",
+    "create_purchase_tool": "can_manage_inventory",
 }
 
 READ_TOOLS = {
     "get_sales_summary_tool": "can_view_reports",
+    "get_top_selling_products_tool": "can_view_reports",
     "list_low_stock_products_tool": "can_manage_inventory",
     "search_products_tool": None,
     "get_product_detail_tool": None,
@@ -36,6 +41,12 @@ READ_TOOLS = {
     "get_customer_detail_tool": "can_manage_customers",
     "list_recent_sales_tool": "can_access_pos",
     "get_sale_detail_tool": "can_access_pos",
+    "list_expenses_tool": "can_manage_expenses",
+    "search_suppliers_tool": "can_manage_suppliers",
+    "list_supplier_dues_tool": "can_manage_suppliers",
+    "get_supplier_detail_tool": "can_manage_suppliers",
+    "list_recent_purchases_tool": "can_manage_inventory",
+    "get_purchase_detail_tool": "can_manage_inventory",
 }
 
 
