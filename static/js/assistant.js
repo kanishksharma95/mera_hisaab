@@ -14,7 +14,12 @@
     });
   }
 
-  // Light, SAFE markdown: escape first, then bold / code / bullet + numbered lists.
+  // Light, SAFE markdown: escape first, then bold / code / headings /
+  // bullet + numbered lists / tables / rules.
+  //
+  // This runs on *partial* text while the answer streams, so every block type
+  // has to render sensibly half-finished — a table with only its header row
+  // in, for instance.
   function formatReply(raw) {
     var inline = function (s) {
       return escapeHtml(s)
@@ -23,27 +28,85 @@
         .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
     };
 
+    // "| a | b |" -> ["a", "b"]; the outer pipes are optional.
+    var cells = function (line) {
+      return line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|")
+        .map(function (c) { return c.trim(); });
+    };
+    // The "|---|:--:|" divider carries alignment only; it is never a data row.
+    var isDivider = function (line) {
+      return /^[\s|:-]+$/.test(line) && line.indexOf("-") !== -1;
+    };
+
     var lines = String(raw).split(/\r?\n/);
-    var html = "", list = null;
+    var html = "", list = null, table = null;
+
     var closeList = function () { if (list) { html += "</" + list + ">"; list = null; } };
+
+    var closeTable = function () {
+      if (!table) return;
+      var rows = table;
+      table = null;
+      if (!rows.length) return;
+      var head = rows.shift();
+      var out = '<div class="mh-table-wrap"><table class="mh-table"><thead><tr>';
+      head.forEach(function (c) { out += "<th>" + inline(c) + "</th>"; });
+      out += "</tr></thead>";
+      if (rows.length) {
+        out += "<tbody>";
+        rows.forEach(function (r) {
+          out += "<tr>";
+          for (var i = 0; i < head.length; i++) {
+            out += "<td>" + inline(r[i] === undefined ? "" : r[i]) + "</td>";
+          }
+          out += "</tr>";
+        });
+        out += "</tbody>";
+      }
+      html += out + "</table></div>";
+    };
+
+    var closeBlocks = function () { closeList(); closeTable(); };
 
     lines.forEach(function (line) {
       var t = line.trim();
+
+      // Tables first: a "|" row must not be mistaken for anything else.
+      // Only a leading pipe opens or continues one, so an ordinary sentence
+      // that happens to contain "|" is never swallowed into the table.
+      if (t.indexOf("|") === 0) {
+        closeList();
+        if (!table) table = [];
+        if (!isDivider(t)) table.push(cells(t));
+        return;
+      }
+
+      var head = t.match(/^(#{1,6})\s+(.+?)\s*#*$/);
       var ul = t.match(/^[-*•]\s+(.*)$/);
       var ol = t.match(/^\d+[.)]\s+(.*)$/);
-      if (ul) {
+
+      if (head) {
+        closeBlocks();
+        var tag = head[1].length <= 2 ? "h4" : "h5";
+        html += "<" + tag + ' class="mh-h">' + inline(head[2]) + "</" + tag + ">";
+      } else if (/^([-*_])\1{2,}$/.test(t)) {
+        closeBlocks();
+        html += '<hr class="mh-hr">';
+      } else if (ul) {
+        closeTable();
         if (list !== "ul") { closeList(); html += "<ul>"; list = "ul"; }
         html += "<li>" + inline(ul[1]) + "</li>";
       } else if (ol) {
+        closeTable();
         if (list !== "ol") { closeList(); html += "<ol>"; list = "ol"; }
         html += "<li>" + inline(ol[1]) + "</li>";
       } else if (t === "") {
-        closeList();
+        closeBlocks();
       } else {
-        closeList(); html += "<p>" + inline(t) + "</p>";
+        closeBlocks(); html += "<p>" + inline(t) + "</p>";
       }
     });
-    closeList();
+    closeBlocks();
     return html || "<p>" + inline(raw) + "</p>";
   }
 
@@ -79,9 +142,44 @@
     if (!n || !n.log || !n.input || !n.send) return null;
 
     var labels = cfg.labels || {};
+    var actionLabels = cfg.actionLabels || {};
+    var fieldLabels = cfg.fieldLabels || {};
     var busy = false;
 
-    function scrollDown() { n.log.scrollTop = n.log.scrollHeight; }
+    // Follow the newest message only while the shopkeeper is already at the
+    // bottom. Without this, every streamed chunk drags them back down while
+    // they are scrolled up reading an earlier answer.
+    var SLACK = 80;
+    var stick = true;
+
+    function atBottom() {
+      return n.log.scrollHeight - n.log.scrollTop - n.log.clientHeight < SLACK;
+    }
+
+    var jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "mh-jump";
+    jump.setAttribute("aria-label", labels.jumpLatest || "Scroll to latest");
+    jump.innerHTML = '<i class="bi bi-arrow-down"></i>';
+    jump.addEventListener("click", function () { stick = true; scrollDown(true); });
+    // A zero-height anchor sits between the log and the composer, so the
+    // button floats just above the composer in both the page and the dock —
+    // and does not scroll away with the messages.
+    if (n.log.parentNode) {
+      var anchor = document.createElement("div");
+      anchor.className = "mh-jump-anchor";
+      anchor.appendChild(jump);
+      n.log.parentNode.insertBefore(anchor, n.log.nextSibling);
+    }
+
+    function syncJump() { jump.classList.toggle("show", !stick); }
+
+    n.log.addEventListener("scroll", function () { stick = atBottom(); syncJump(); });
+
+    function scrollDown(force) {
+      if (force || stick) { stick = true; n.log.scrollTop = n.log.scrollHeight; }
+      syncJump();
+    }
     function nowTime() {
       return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     }
@@ -99,13 +197,15 @@
         '<div class="mh-row-body"><div class="mh-bubble">' + body + "</div>" +
         '<div class="mh-time">' + (stamp || nowTime()) + "</div></div>";
       n.log.appendChild(row);
-      scrollDown();
+      scrollDown(who === "user");
       return row;
     }
 
     function addTyping() {
       var row = document.createElement("div");
       row.className = "mh-row bot";
+      row.setAttribute("role", "status");
+      row.setAttribute("aria-label", labels.thinking || "AI Sahayak soch raha hai\u2026");
       row.innerHTML = '<div class="mh-mini-ava"><i class="bi bi-robot"></i></div>' +
         '<div class="mh-bubble"><span class="mh-typing"><span></span><span></span><span></span></span>' +
         '<span class="mh-step"></span></div>';
@@ -129,11 +229,16 @@
 
       var details = pending.details || {};
       var rows = Object.keys(details).map(function (k) {
-        return '<div class="row-i"><span class="k">' + escapeHtml(k.replace(/_/g, " ")) +
+        // Fall back to the raw name so a tool added later still renders.
+        var label = fieldLabels[k] || k.replace(/_/g, " ");
+        return '<div class="row-i"><span class="k">' + escapeHtml(label) +
           '</span><span class="v">' + escapeHtml(prettyValue(details[k])) + "</span></div>";
       }).join("");
 
-      var title = escapeHtml(pending.action || "").replace(/_/g, " ") || (labels.confirmTitle || "Confirm");
+      var action = pending.action || "";
+      var title = escapeHtml(
+        actionLabels[action] || action.replace(/_/g, " ") || (labels.confirmTitle || "Confirm")
+      );
       card.innerHTML =
         '<div class="mh-confirm-head"><i class="bi bi-exclamation-triangle-fill"></i><span>' + title + "</span></div>" +
         (rows ? '<div class="mh-confirm-list">' + rows + "</div>" : "") +
@@ -219,7 +324,11 @@
         if (evt.type === "step") {
           showStep(typing, evt.label || "");
         } else if (evt.type === "delta") {
-          if (!row) { typing.remove(); row = addMessage("", "bot"); }
+          if (!row) {
+            typing.remove();
+            row = addMessage("", "bot");
+            row.setAttribute("aria-busy", "true");
+          }
           text += evt.text || "";
           var bubble = row.querySelector(".mh-bubble");
           if (bubble) { bubble.innerHTML = formatReply(text); scrollDown(); }
@@ -255,6 +364,7 @@
         var bubble = row.querySelector(".mh-bubble");
         if (bubble && result.reply) bubble.innerHTML = formatReply(result.reply);
       }
+      row.removeAttribute("aria-busy");
       if (result.pending) addPendingCard(row, result.pending);
     }
 
@@ -279,6 +389,7 @@
       var photo = attached;
       // A photo on its own is a complete question.
       if ((!message && !photo) || busy) return;
+      stick = true;
       var row = addMessage(displayAs || message || (labels.photoSent || ""), "user");
       if (photo) addThumbnail(row, photo.dataUrl);
       clearAttachment();

@@ -11,6 +11,8 @@
 <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 {{ chat_history|json_script:"chatHistory" }}
 {{ speech_langs|json_script:"speechLangs" }}
+{{ assistant_action_labels|json_script:"aiActionLabels" }}
+{{ assistant_field_labels|json_script:"aiFieldLabels" }}
 
 <div class="mh-ai">
   <!-- Header -->
@@ -26,7 +28,8 @@
   </div>
 
   <!-- Messages -->
-  <div id="chatLog" class="mh-ai-log">
+  <div id="chatLog" class="mh-ai-log" role="log" aria-live="polite"
+       aria-relevant="additions" aria-label="{% trans 'Baat-cheet' %}">
     <div data-assistant-welcome class="mh-ai-welcome">
       <div class="big"><i class="bi bi-robot"></i></div>
       <h4>{% trans "Namaste! 🙏" %}</h4>
@@ -34,10 +37,10 @@
         {% trans "Main aapka AI Sahayak hoon. Bikri, udhaar, stock ya naya item — Hindi, Hinglish ya English mein kuch bhi poochhiye." %}
       </p>
       <div class="mh-chips">
-        <span class="mh-chip" data-q="Aaj ki bikri ka summary batao"><i class="bi bi-graph-up-arrow"></i> {% trans "Aaj ki bikri" %}</span>
-        <span class="mh-chip" data-q="Kaunsa maal khatam hone wala hai?"><i class="bi bi-box-seam"></i> {% trans "Low stock" %}</span>
-        <span class="mh-chip" data-q="Kis-kis grahak ka udhaar baaki hai?"><i class="bi bi-cash-stack"></i> {% trans "Udhaar baaki" %}</span>
-        <span class="mh-chip" data-q="Pichhle hafte ki sabse zyada bikne wali cheezein kaunsi hain?"><i class="bi bi-trophy"></i> {% trans "Top products" %}</span>
+        <button type="button" class="mh-chip" data-q="Aaj ki bikri ka summary batao"><i class="bi bi-graph-up-arrow"></i> {% trans "Aaj ki bikri" %}</button>
+        <button type="button" class="mh-chip" data-q="Kaunsa maal khatam hone wala hai?"><i class="bi bi-box-seam"></i> {% trans "Low stock" %}</button>
+        <button type="button" class="mh-chip" data-q="Kis-kis grahak ka udhaar baaki hai?"><i class="bi bi-cash-stack"></i> {% trans "Udhaar baaki" %}</button>
+        <button type="button" class="mh-chip" data-q="Pichhle hafte ki sabse zyada bikne wali cheezein kaunsi hain?"><i class="bi bi-trophy"></i> {% trans "Top products" %}</button>
       </div>
     </div>
   </div>
@@ -118,8 +121,12 @@
       photoSent: "{% trans 'Photo bheji' %}",
       removePhoto: "{% trans 'Photo hatayein' %}",
       photoTooBig: "{% trans 'Photo bahut badi hai. Chhoti photo bhejein.' %}",
-      photoUnreadable: "{% trans 'Yeh photo padhi nahi ja saki. Dobara kheenchein.' %}"
+      photoUnreadable: "{% trans 'Yeh photo padhi nahi ja saki. Dobara kheenchein.' %}",
+      thinking: "{% trans 'AI Sahayak soch raha hai…' %}",
+      jumpLatest: "{% trans 'Naye message par jayein' %}"
     },
+    actionLabels: JSON.parse(document.getElementById("aiActionLabels").textContent),
+    fieldLabels: JSON.parse(document.getElementById("aiFieldLabels").textContent),
     speechLangs: JSON.parse(document.getElementById("speechLangs").textContent),
     history: JSON.parse(document.getElementById("chatHistory").textContent),
     reloadOnClear: true

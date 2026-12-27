@@ -19,19 +19,20 @@
     </button>
   </div>
 
-  <div id="aiDockLog" class="mh-ai-log">
+  <div id="aiDockLog" class="mh-ai-log" role="log" aria-live="polite"
+       aria-relevant="additions" aria-label="{% trans 'Baat-cheet' %}">
     <div data-assistant-welcome class="mh-ai-welcome">
       <div class="big"><i class="bi bi-robot"></i></div>
       <p class="text-muted mb-0 small">
         {% trans "Is page ke baare mein ya dukaan ke hisaab ke baare mein kuch bhi poochhiye." %}
       </p>
       <div class="mh-chips">
-        <span class="mh-chip" data-q="{% trans 'Aaj ki bikri ka summary batao' %}">
+        <button type="button" class="mh-chip" data-q="{% trans 'Aaj ki bikri ka summary batao' %}">
           <i class="bi bi-graph-up-arrow"></i> {% trans "Aaj ki bikri" %}
-        </span>
-        <span class="mh-chip" data-q="{% trans 'Kaunsa maal khatam hone wala hai?' %}">
+        </button>
+        <button type="button" class="mh-chip" data-q="{% trans 'Kaunsa maal khatam hone wala hai?' %}">
           <i class="bi bi-box-seam"></i> {% trans "Low stock" %}
-        </span>
+        </button>
       </div>
       <a class="small d-inline-block mt-3" href="{% url 'core:ai_assistant' %}">
         {% trans "Poora chat kholein" %} <i class="bi bi-arrow-right-short"></i>
@@ -67,6 +68,8 @@
 </div>
 
 {{ assistant_speech_langs|json_script:"dockSpeechLangs" }}
+{{ assistant_action_labels|json_script:"dockActionLabels" }}
+{{ assistant_field_labels|json_script:"dockFieldLabels" }}
 <script src="{% static 'js/assistant.js' %}"></script>
 <script>
 (function () {
@@ -104,8 +107,12 @@
       photoSent: "{% trans 'Photo bheji' %}",
       removePhoto: "{% trans 'Photo hatayein' %}",
       photoTooBig: "{% trans 'Photo bahut badi hai. Chhoti photo bhejein.' %}",
-      photoUnreadable: "{% trans 'Yeh photo padhi nahi ja saki. Dobara kheenchein.' %}"
+      photoUnreadable: "{% trans 'Yeh photo padhi nahi ja saki. Dobara kheenchein.' %}",
+      thinking: "{% trans 'AI Sahayak soch raha hai…' %}",
+      jumpLatest: "{% trans 'Naye message par jayein' %}"
     },
+    actionLabels: JSON.parse(document.getElementById("dockActionLabels").textContent),
+    fieldLabels: JSON.parse(document.getElementById("dockFieldLabels").textContent),
     speechLangs: JSON.parse(document.getElementById("dockSpeechLangs").textContent),
     // Tells the agent which screen the shopkeeper is looking at.
     pageContext: function () {

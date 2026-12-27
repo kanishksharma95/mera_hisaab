@@ -701,6 +701,18 @@ class AssistantWidgetTests(TestCase):
         self.assertNotContains(resp, 'id="aiDock"')
         self.assertContains(resp, 'id="chatLog"')
 
+    def test_confirmation_labels_reach_both_chat_surfaces(self):
+        """The confirm card must name the action in the shopkeeper's words.
+
+        Without these maps the browser falls back to raw tool names, so the
+        card that guards real money would read "create sale tool".
+        """
+        for url in (reverse("core:dashboard"), reverse("core:ai_assistant")):
+            resp = self.client.get(url)
+            self.assertContains(resp, "create_sale_tool", msg_prefix=url)
+            self.assertContains(resp, "Nayi bikri", msg_prefix=url)
+            self.assertContains(resp, "customer_id_or_name", msg_prefix=url)
+
     def test_widget_is_absent_for_anonymous_visitors(self):
         self.client.logout()
         resp = self.client.get(reverse("core:dashboard"), follow=True)

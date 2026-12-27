@@ -97,6 +97,30 @@
   .mh-bubble li { margin-bottom: .25rem; }
   .mh-bubble code { background: rgba(127, 127, 127, .18); padding: .05rem .35rem; border-radius: 6px; font-size: .88em; }
   .mh-row.user .mh-bubble code { background: rgba(255, 255, 255, .22); }
+  .mh-bubble .mh-h { font-weight: 700; line-height: 1.3; margin: .6rem 0 .35rem; }
+  .mh-bubble .mh-h:first-child { margin-top: 0; }
+  .mh-bubble h4.mh-h { font-size: .98rem; }
+  .mh-bubble h5.mh-h { font-size: .9rem; color: var(--mh-text-muted); }
+  .mh-bubble .mh-hr { border: 0; border-top: 1px solid var(--mh-border); margin: .6rem 0; opacity: .8; }
+
+  /* Tables: sales, stock and udhaar answers arrive as these, and a phone is
+     narrow — the wrapper scrolls sideways instead of bursting the bubble. */
+  .mh-table-wrap { overflow-x: auto; margin: .45rem 0 .55rem; -webkit-overflow-scrolling: touch; }
+  .mh-table-wrap:first-child { margin-top: 0; }
+  .mh-table-wrap::-webkit-scrollbar { height: 6px; }
+  .mh-table-wrap::-webkit-scrollbar-thumb { background: var(--mh-border); border-radius: 6px; }
+  .mh-table { border-collapse: collapse; width: 100%; font-size: .86rem; }
+  .mh-table th, .mh-table td {
+    padding: .34rem .55rem; text-align: left; white-space: nowrap;
+    border-bottom: 1px solid var(--mh-border);
+  }
+  .mh-table th { font-weight: 700; color: var(--mh-text-muted); font-size: .78rem;
+                 text-transform: uppercase; letter-spacing: .3px; }
+  .mh-table tbody tr:last-child td { border-bottom: 0; }
+  /* Amounts and counts read better right-aligned; they are the last columns. */
+  .mh-table td:not(:first-child), .mh-table th:not(:first-child) { text-align: right; }
+  .mh-row.user .mh-table th, .mh-row.user .mh-table td { border-color: rgba(255, 255, 255, .25); }
+  .mh-row.user .mh-table th { color: rgba(255, 255, 255, .8); }
   .mh-time { font-size: .68rem; color: var(--mh-text-muted); margin: .25rem .35rem 0; }
   .mh-row.user .mh-time { text-align: right; }
 
@@ -118,12 +142,17 @@
   .mh-ai-welcome h4 { font-weight: 700; margin-bottom: .4rem; }
   .mh-chips { display: flex; flex-wrap: wrap; gap: .55rem; justify-content: center; margin-top: 1.25rem; }
   .mh-chip {
+    font: inherit; text-align: left;
     cursor: pointer; border: 1px solid var(--mh-border); background: var(--mh-card-bg);
     color: var(--mh-text); border-radius: 999px; padding: .55rem 1rem; font-size: .86rem; font-weight: 500;
     display: inline-flex; align-items: center; gap: .45rem; transition: all .18s ease;
     box-shadow: var(--mh-shadow-sm);
   }
-  .mh-chip:hover { border-color: var(--mh-primary); color: var(--mh-primary); transform: translateY(-2px); box-shadow: var(--mh-shadow-md); }
+  .mh-chip:hover, .mh-chip:focus-visible {
+    border-color: var(--mh-primary); color: var(--mh-primary);
+    transform: translateY(-2px); box-shadow: var(--mh-shadow-md);
+  }
+  .mh-chip:focus-visible { outline: 2px solid var(--mh-primary); outline-offset: 2px; }
   .mh-chip i { color: var(--mh-primary); }
   .mh-chip:hover i { transform: scale(1.1); }
 
@@ -167,7 +196,7 @@
   .mh-confirm-list { margin: 0 0 .7rem; font-size: .84rem; }
   .mh-confirm-list .row-i { display: flex; gap: .5rem; padding: .2rem 0; border-bottom: 1px dashed var(--mh-border); }
   .mh-confirm-list .row-i:last-child { border-bottom: 0; }
-  .mh-confirm-list .k { color: var(--mh-text-muted); min-width: 40%; text-transform: capitalize; }
+  .mh-confirm-list .k { color: var(--mh-text-muted); min-width: 40%; }
   .mh-confirm-list .v { font-weight: 600; word-break: break-word; }
   .mh-confirm-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
   .mh-confirm-actions button {
@@ -231,6 +260,20 @@
 .mh-ai-dock .mh-ai-ava { width: 34px; height: 34px; border-radius: 11px; font-size: 1rem; }
 .mh-ai-dock .mh-ai-welcome { padding: 1.2rem .8rem; }
 .mh-ai-dock .mh-ai-welcome .big { font-size: 2rem; }
+
+/* Jump back to the newest message after scrolling up mid-answer. */
+.mh-jump-anchor { position: relative; height: 0; flex: 0 0 auto; }
+.mh-jump {
+  position: absolute; left: 50%; bottom: 10px; z-index: 3;
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--mh-border);
+  background: var(--mh-card-bg); color: var(--mh-text); font-size: .9rem;
+  display: grid; place-items: center; box-shadow: var(--mh-shadow-md);
+  opacity: 0; pointer-events: none;
+  transform: translate(-50%, 6px);
+  transition: opacity .15s ease, transform .15s ease;
+}
+.mh-jump.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -14px); }
+.mh-jump:hover { color: var(--mh-primary); border-color: var(--mh-primary); }
 
 /* Live progress line under the typing dots ("searching products…"). */
 .mh-step { display: block; font-size: .72rem; color: var(--mh-text-muted); margin-top: .35rem; text-transform: capitalize; }
