@@ -72,8 +72,15 @@
   }
   .mh-row.user .mh-mini-ava { background: linear-gradient(135deg, #64748b, #475569); box-shadow: none; }
 
+  /* Sized against the row (a definite width), so the bubble's own max-width
+     is no longer a percentage of a box that is itself sized by the bubble —
+     that cycle is what collapsed short messages to one letter per line. */
+  .mh-row-body { min-width: 0; max-width: 80%; display: flex; flex-direction: column; }
+  .mh-row.bot .mh-row-body { align-items: flex-start; }
+  .mh-row.user .mh-row-body { align-items: flex-end; }
+
   .mh-bubble {
-    max-width: 80%; width: fit-content; padding: .7rem .95rem; border-radius: 18px;
+    max-width: 100%; padding: .7rem .95rem; border-radius: 18px;
     line-height: 1.55; font-size: .95rem; word-wrap: break-word; overflow-wrap: break-word;
   }
   .mh-row.bot .mh-bubble {
