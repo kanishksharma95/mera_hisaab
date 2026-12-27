@@ -806,8 +806,14 @@ class AssistantWidgetTests(TestCase):
         """
         for url in (reverse("core:dashboard"), reverse("core:ai_assistant")):
             resp = self.client.get(url)
+            # A tool that asks for confirmation itself drops the _tool suffix;
+            # the guardrail keeps it. Both spellings must be mapped, or the
+            # card falls back to a raw name on whichever path fires.
             self.assertContains(resp, "create_sale_tool", msg_prefix=url)
+            self.assertContains(resp, '"create_sale"', msg_prefix=url)
             self.assertContains(resp, "Nayi bikri", msg_prefix=url)
+            # Tools pick their own detail keys, which are not the argument names.
+            self.assertContains(resp, "cash_paid", msg_prefix=url)
             self.assertContains(resp, "customer_id_or_name", msg_prefix=url)
 
     def test_widget_is_absent_for_anonymous_visitors(self):

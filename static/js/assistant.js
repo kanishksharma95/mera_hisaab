@@ -110,14 +110,29 @@
     return html || "<p>" + inline(raw) + "</p>";
   }
 
+  // Line items on a sale or purchase. The agent sends whatever key the tool
+  // documents, so several spellings are accepted and anything unrecognised
+  // falls back to the generic rendering rather than being dropped.
+  function prettyItem(item) {
+    var name = item.product_id_or_name || item.product_id_or_sku ||
+               item.product || item.name || "";
+    var qty = item.quantity !== undefined ? item.quantity : item.qty;
+    var rate = item.unit_price !== undefined ? item.unit_price
+             : (item.rate !== undefined ? item.rate : item.price);
+    if (!name || qty === undefined) return null;
+    var text = name + " \u00d7 " + qty;
+    if (rate !== undefined && rate !== null && rate !== "") text += " @ \u20b9" + rate;
+    return text;
+  }
+
   function prettyValue(value) {
     if (value === null || value === undefined || value === "") return "—";
     if (Array.isArray(value)) {
       return value.map(function (v) {
-        return (v && typeof v === "object")
-          ? Object.keys(v).map(function (k) { return k.replace(/_/g, " ") + ": " + v[k]; }).join(", ")
-          : String(v);
-      }).join(" · ");
+        if (!v || typeof v !== "object") return String(v);
+        return prettyItem(v) ||
+          Object.keys(v).map(function (k) { return k.replace(/_/g, " ") + ": " + v[k]; }).join(", ");
+      }).join("\n");
     }
     if (typeof value === "object") {
       return Object.keys(value).map(function (k) {
@@ -151,6 +166,14 @@
     // they are scrolled up reading an earlier answer.
     var SLACK = 80;
     var stick = true;
+    // Our own scrolls fire scroll events too, and they land AFTER the next
+    // chunk of content has been appended — measuring then reads "not at the
+    // bottom" and raises the jump button while the shopkeeper is in fact
+    // following along. So events within a short window of an automatic
+    // scroll are ignored. A window rather than a one-shot flag: an automatic
+    // scroll that changes nothing fires no event at all, and a flag left
+    // standing would swallow the user's next real scroll.
+    var autoUntil = 0;
 
     function atBottom() {
       return n.log.scrollHeight - n.log.scrollTop - n.log.clientHeight < SLACK;
@@ -174,10 +197,18 @@
 
     function syncJump() { jump.classList.toggle("show", !stick); }
 
-    n.log.addEventListener("scroll", function () { stick = atBottom(); syncJump(); });
+    n.log.addEventListener("scroll", function () {
+      if (Date.now() < autoUntil) return;
+      stick = atBottom();
+      syncJump();
+    });
 
     function scrollDown(force) {
-      if (force || stick) { stick = true; n.log.scrollTop = n.log.scrollHeight; }
+      if (force || stick) {
+        stick = true;
+        autoUntil = Date.now() + 120;
+        n.log.scrollTop = n.log.scrollHeight;
+      }
       syncJump();
     }
     function nowTime() {
@@ -231,8 +262,9 @@
       var rows = Object.keys(details).map(function (k) {
         // Fall back to the raw name so a tool added later still renders.
         var label = fieldLabels[k] || k.replace(/_/g, " ");
+        var shown = escapeHtml(prettyValue(details[k])).replace(/\n/g, "<br>");
         return '<div class="row-i"><span class="k">' + escapeHtml(label) +
-          '</span><span class="v">' + escapeHtml(prettyValue(details[k])) + "</span></div>";
+          '</span><span class="v">' + shown + "</span></div>";
       }).join("");
 
       var action = pending.action || "";
@@ -266,7 +298,7 @@
         send(pending.cancel_reply, labels.confirmNo);
       });
 
-      host.appendChild(card);
+      beforeTime(host, card);
       scrollDown();
     }
 
@@ -284,17 +316,17 @@
       return /^https?:\/\//i.test(url) ? url : "";
     }
 
-    function cardRow(r) {
+    function cardRow(r, reserveAction) {
       var tone = ({ danger: "danger", warn: "warn", ok: "ok" })[r.tone] || "";
-      var action = "";
+      var action = reserveAction ? '<span class="mh-ac-act-gap"></span>' : "";
       var href = r.action ? safeUrl(r.action.href) : "";
       if (href) {
-        action = '<a class="mh-card-act" target="_blank" rel="noopener" href="' +
+        action = '<a class="mh-ac-act" target="_blank" rel="noopener" href="' +
           escapeHtml(href) + '"><i class="bi bi-' +
           (r.action.icon === "whatsapp" ? "whatsapp" : "box-arrow-up-right") + '"></i> ' +
           escapeHtml(r.action.label || "") + "</a>";
       }
-      return '<li class="mh-card-row">' +
+      return '<li class="mh-ac-row">' +
         '<span class="t">' + escapeHtml(r.title || "") +
         (r.subtitle ? '<small>' + escapeHtml(r.subtitle) + "</small>" : "") + "</span>" +
         '<span class="v ' + tone + '">' + escapeHtml(r.value || "") + "</span>" +
@@ -304,41 +336,51 @@
     function buildCard(card) {
       if (!card || !card.kind) return null;
       var el = document.createElement("div");
-      el.className = "mh-card";
+      el.className = "mh-ac";
       var html = card.title
-        ? '<div class="mh-card-title">' + escapeHtml(card.title) + "</div>" : "";
+        ? '<div class="mh-ac-title">' + escapeHtml(card.title) + "</div>" : "";
 
       if (card.kind === "stats") {
         var items = card.items || [];
         if (!items.length) return null;
-        html += '<div class="mh-stats">';
+        html += '<div class="mh-ac-stats">';
         items.forEach(function (it) {
-          html += '<div class="mh-stat' + (it.lead ? " lead" : "") + '">' +
-            '<span class="n">' + escapeHtml(it.value || "") + "</span>" +
-            '<span class="l">' + escapeHtml(it.label || "") + "</span></div>";
+          html += '<div class="mh-ac-stat' + (it.lead ? " lead" : "") + '">' +
+            '<span class="num">' + escapeHtml(it.value || "") + "</span>" +
+            '<span class="cap">' + escapeHtml(it.label || "") + "</span></div>";
         });
         html += "</div>";
       } else if (card.kind === "list") {
         var rows = card.rows || [];
         if (!rows.length) return null;
-        html += '<ul class="mh-card-list">' + rows.map(cardRow).join("") + "</ul>";
+        var anyAction = rows.some(function (r) {
+          return r.action && safeUrl(r.action.href);
+        });
+        html += '<ul class="mh-ac-list">' + rows.map(function (r) {
+          return cardRow(r, anyAction);
+        }).join("") + "</ul>";
         if (card.more > 0) {
-          html += '<div class="mh-card-more">+' + escapeHtml(String(card.more)) + " " +
+          html += '<div class="mh-ac-more">+' + escapeHtml(String(card.more)) + " " +
             escapeHtml(labels.andMore || "aur") + "</div>";
         }
       } else {
         return null;
       }
 
-      if (card.note) html += '<div class="mh-card-note">' + escapeHtml(card.note) + "</div>";
+      if (card.note) html += '<div class="mh-ac-note">' + escapeHtml(card.note) + "</div>";
       el.innerHTML = html;
       return el;
+    }
+
+    function beforeTime(host, el) {
+      var time = host.querySelector(".mh-time");
+      if (time) host.insertBefore(el, time); else host.appendChild(el);
     }
 
     function addCards(host, cards) {
       (cards || []).forEach(function (card) {
         var el = buildCard(card);
-        if (el) host.appendChild(el);
+        if (el) beforeTime(host, el);
       });
     }
 
