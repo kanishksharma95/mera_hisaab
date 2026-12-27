@@ -362,6 +362,67 @@ class AssistantChatViewTests(TestCase):
         self.assertEqual(resp.context["chat_history"][0]["text"], "Namaste ji")
 
 
+    def test_cards_and_suggestions_reach_the_browser(self):
+        """Tier 3 plumbing: a card built by the runner must survive the view.
+
+        The browser cannot compute these itself — it only draws what arrives —
+        so a dropped key here silently removes the figures from the answer.
+        """
+        card = {"kind": "stats", "title": "Aaj", "items": [
+            {"label": "Kul bikri", "value": "\u20b91,386", "lead": True}
+        ]}
+        suggestion = {"label": "Top products", "prompt": "Top products batao"}
+
+        def fake_turn(*, business_id, user_id, message, history, image=None):
+            return {
+                "reply": "Aaj \u20b91,386 ki bikri hui.",
+                "pending": None,
+                "actions": [],
+                "cards": [card],
+                "suggestions": [suggestion],
+            }
+
+        with mock.patch("core.agent_runner.run_turn", side_effect=fake_turn):
+            body = self._post("aaj ki bikri?").json()
+
+        self.assertEqual(body["cards"], [card])
+        self.assertEqual(body["suggestions"], [suggestion])
+
+    def test_a_turn_without_cards_still_answers(self):
+        """Older runner results (no cards key) must not break the endpoint."""
+        def fake_turn(*, business_id, user_id, message, history, image=None):
+            return {"reply": "theek hai", "pending": None}
+
+        with mock.patch("core.agent_runner.run_turn", side_effect=fake_turn):
+            body = self._post("hi").json()
+
+        self.assertEqual(body["reply"], "theek hai")
+        self.assertEqual(body["cards"], [])
+        self.assertEqual(body["suggestions"], [])
+
+    def test_a_refusal_tells_the_browser_it_can_be_retried(self):
+        """Busy and rate-limited are waits; the UI offers a retry for them."""
+        from core.assistant_limits import AssistantBusy
+
+        with mock.patch("core.agent_runner.run_turn", side_effect=AssistantBusy()):
+            busy = self._post("hi")
+
+        self.assertEqual(busy.status_code, 503)
+        self.assertTrue(busy.json()["retryable"])
+
+    @override_settings(ASSISTANT_RATE_LIMIT_PER_MINUTE=1)
+    def test_rate_limit_tells_the_browser_how_long_to_wait(self):
+        reply = {"reply": "ok", "pending": None, "actions": []}
+        with mock.patch("core.agent_runner.run_turn", return_value=reply):
+            self._post("hi")
+            blocked = self._post("hi")
+
+        body = blocked.json()
+        self.assertEqual(blocked.status_code, 429)
+        self.assertTrue(body["retryable"])
+        self.assertGreater(body["retry_after"], 0)
+
+
 class AssistantBusinessToolTests(TestCase):
     """Expense / supplier / purchase actions route through the app services."""
 
@@ -586,6 +647,42 @@ class AssistantStreamingTests(TestCase):
             for line in body.splitlines()
             if line.startswith("data:")
         ]
+
+    def test_stream_done_carries_cards_and_suggestions(self):
+        """The streaming path is the normal one, so it must not be the poorer."""
+        card = {"kind": "list", "title": "Udhaar baaki", "rows": [], "more": 0}
+        suggestion = {"label": "Jama", "prompt": "Jama record karna hai"}
+
+        def fake_stream(*, business_id, user_id, message, history, image=None):
+            yield {
+                "type": "done",
+                "reply": "7 grahakon ka udhaar baaki hai.",
+                "pending": None,
+                "actions": [],
+                "cards": [card],
+                "suggestions": [suggestion],
+            }
+
+        with mock.patch("core.agent_runner.stream_turn", side_effect=fake_stream):
+            events = self._events(self._stream({"message": "udhaar?"}))
+
+        done = [e for e in events if e["type"] == "done"][0]
+        self.assertEqual(done["cards"], [card])
+        self.assertEqual(done["suggestions"], [suggestion])
+
+    def test_a_refused_stream_says_it_can_be_retried(self):
+        """Rate limiting arrives as an SSE error, and must offer the wait."""
+        with override_settings(ASSISTANT_RATE_LIMIT_PER_MINUTE=1):
+            def fake_stream(*, business_id, user_id, message, history, image=None):
+                yield {"type": "done", "reply": "ok", "pending": None, "actions": []}
+
+            with mock.patch("core.agent_runner.stream_turn", side_effect=fake_stream):
+                self._events(self._stream({"message": "hi"}))
+                events = self._events(self._stream({"message": "hi"}))
+
+        error = [e for e in events if e["type"] == "error"][0]
+        self.assertTrue(error["retryable"])
+        self.assertGreater(error["retry_after"], 0)
 
     def test_stream_emits_steps_then_done_and_stores_the_turn(self):
         from core.models import AssistantMessage

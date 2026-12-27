@@ -26,6 +26,8 @@ from concurrent.futures import TimeoutError as FuturesTimeout
 from queue import Empty
 from pathlib import Path
 
+from core.assistant_cards import build_card, build_suggestions
+
 # ADK tools call the Django ORM synchronously from inside async tool functions;
 # allow that (we run one blocking agent turn per request, which is acceptable).
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
@@ -289,6 +291,10 @@ async def _aturn(
 
         final_text_parts: list[str] = []
         pending: dict | None = None
+        # Glanceable cards built from successful reads, plus the tools that
+        # ran, which decide the follow-up suggestions.
+        cards: list[dict] = []
+        used_tools: list[str] = []
         # function_call id -> proposed arguments, so a tool result can be
         # audited together with what the model actually asked for.
         proposed: dict[str, dict] = {}
@@ -327,6 +333,15 @@ async def _aturn(
                     payload = response.response
                     if isinstance(payload, dict):
                         status = str(payload.get("status") or "").lower()
+
+                        if status == "success":
+                            used_tools.append(response.name)
+                            card = build_card(response.name, payload)
+                            # One card per kind of lookup: a model that calls
+                            # the same tool twice should not stack duplicates.
+                            if card is not None and card not in cards:
+                                cards.append(card)
+
                         if status == "pending_confirmation":
                             pending = _normalise_pending(response.name, payload)
                         elif status == "success" and response.name in WRITE_TOOLS:
@@ -354,6 +369,10 @@ async def _aturn(
         "reply": reply or "Maaf kijiye, main abhi jawab nahi de paaya. Dobara poochhein.",
         "pending": pending,
         "actions": actions,
+        "cards": cards,
+        # A write awaiting consent owns the moment; offering unrelated next
+        # steps beside it would compete with the Confirm button.
+        "suggestions": [] if pending else build_suggestions(used_tools),
     }
 
 
@@ -383,6 +402,8 @@ async def _arun(
         "reply": "Maaf kijiye, main abhi jawab nahi de paaya. Dobara poochhein.",
         "pending": None,
         "actions": [],
+        "cards": [],
+        "suggestions": [],
     }
 
 

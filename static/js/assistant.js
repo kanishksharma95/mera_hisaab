@@ -270,6 +270,208 @@
       scrollDown();
     }
 
+    // ---- Result cards: the figures behind the answer ---------------------
+    //
+    // Built entirely from the server's payload, which in turn comes straight
+    // from the tool the agent ran — so a card can never disagree with the
+    // sentence above it, and the browser never computes a total of its own.
+
+    // Only ever follow a plain http(s) link. The URLs here are built by our
+    // own server, but this renders into the DOM, so a "javascript:" value
+    // must not survive a future change upstream.
+    function safeUrl(value) {
+      var url = String(value || "").trim();
+      return /^https?:\/\//i.test(url) ? url : "";
+    }
+
+    function cardRow(r) {
+      var tone = ({ danger: "danger", warn: "warn", ok: "ok" })[r.tone] || "";
+      var action = "";
+      var href = r.action ? safeUrl(r.action.href) : "";
+      if (href) {
+        action = '<a class="mh-card-act" target="_blank" rel="noopener" href="' +
+          escapeHtml(href) + '"><i class="bi bi-' +
+          (r.action.icon === "whatsapp" ? "whatsapp" : "box-arrow-up-right") + '"></i> ' +
+          escapeHtml(r.action.label || "") + "</a>";
+      }
+      return '<li class="mh-card-row">' +
+        '<span class="t">' + escapeHtml(r.title || "") +
+        (r.subtitle ? '<small>' + escapeHtml(r.subtitle) + "</small>" : "") + "</span>" +
+        '<span class="v ' + tone + '">' + escapeHtml(r.value || "") + "</span>" +
+        action + "</li>";
+    }
+
+    function buildCard(card) {
+      if (!card || !card.kind) return null;
+      var el = document.createElement("div");
+      el.className = "mh-card";
+      var html = card.title
+        ? '<div class="mh-card-title">' + escapeHtml(card.title) + "</div>" : "";
+
+      if (card.kind === "stats") {
+        var items = card.items || [];
+        if (!items.length) return null;
+        html += '<div class="mh-stats">';
+        items.forEach(function (it) {
+          html += '<div class="mh-stat' + (it.lead ? " lead" : "") + '">' +
+            '<span class="n">' + escapeHtml(it.value || "") + "</span>" +
+            '<span class="l">' + escapeHtml(it.label || "") + "</span></div>";
+        });
+        html += "</div>";
+      } else if (card.kind === "list") {
+        var rows = card.rows || [];
+        if (!rows.length) return null;
+        html += '<ul class="mh-card-list">' + rows.map(cardRow).join("") + "</ul>";
+        if (card.more > 0) {
+          html += '<div class="mh-card-more">+' + escapeHtml(String(card.more)) + " " +
+            escapeHtml(labels.andMore || "aur") + "</div>";
+        }
+      } else {
+        return null;
+      }
+
+      if (card.note) html += '<div class="mh-card-note">' + escapeHtml(card.note) + "</div>";
+      el.innerHTML = html;
+      return el;
+    }
+
+    function addCards(host, cards) {
+      (cards || []).forEach(function (card) {
+        var el = buildCard(card);
+        if (el) host.appendChild(el);
+      });
+    }
+
+    // ---- Follow-up chips: every answer offers its obvious next step -------
+    function addSuggestions(host, suggestions) {
+      var list = suggestions || [];
+      if (!list.length) return;
+      var wrap = document.createElement("div");
+      wrap.className = "mh-suggest";
+      list.forEach(function (sg) {
+        if (!sg || !sg.prompt) return;
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "mh-chip";
+        b.setAttribute("data-q", sg.prompt);
+        b.innerHTML = '<i class="bi bi-arrow-return-right"></i> ' +
+          escapeHtml(sg.label || sg.prompt);
+        wrap.appendChild(b);
+      });
+      if (wrap.childNodes.length) host.appendChild(wrap);
+    }
+
+    // ---- Copy / retry on an answer ---------------------------------------
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text);
+      }
+      // Older browsers, and any page not served over https.
+      return new Promise(function (resolve, reject) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        ok ? resolve() : reject();
+      });
+    }
+
+    function addMsgActions(host, origin, text) {
+      var bar = document.createElement("div");
+      bar.className = "mh-msg-acts";
+
+      var copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "mh-msg-act";
+      copy.setAttribute("aria-label", labels.copy || "Copy");
+      copy.innerHTML = '<i class="bi bi-clipboard"></i>';
+      copy.addEventListener("click", function () {
+        copyText(text || "").then(function () {
+          copy.innerHTML = '<i class="bi bi-check-lg"></i>';
+          setTimeout(function () { copy.innerHTML = '<i class="bi bi-clipboard"></i>'; }, 1400);
+        }, function () { /* nothing to show; the text is still on screen */ });
+      });
+      bar.appendChild(copy);
+
+      // A photo turn cannot be replayed: the file is gone once sent, and
+      // re-asking without it would quietly answer a different question.
+      if (origin && origin.message && !origin.hasPhoto) {
+        var again = document.createElement("button");
+        again.type = "button";
+        again.className = "mh-msg-act";
+        again.setAttribute("aria-label", labels.retry || "Dobara poochho");
+        again.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
+        again.addEventListener("click", function () {
+          if (busy) return;
+          send(origin.message);
+        });
+        bar.appendChild(again);
+      }
+
+      host.appendChild(bar);
+    }
+
+    // ---- Error bubble that can be retried --------------------------------
+    function addErrorRow(text, origin, info) {
+      var row = addMessage(text || labels.genericError || "Error", "bot");
+      row.classList.add("mh-row-err");
+      if (!info || !info.retryable || !origin || !origin.message || origin.hasPhoto) {
+        return row;
+      }
+
+      var host = row.querySelector(".mh-row-body") || row;
+      var bar = document.createElement("div");
+      bar.className = "mh-retry";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      var base = labels.retryNow || "Dobara koshish karein";
+      btn.textContent = base;
+      bar.appendChild(btn);
+      host.appendChild(bar);
+
+      // A rate limit knows exactly how long to wait, so count it down rather
+      // than inviting a click that would be refused again.
+      var left = parseInt(info.retryAfter, 10) || 0;
+      var timer = null;
+      function tick() {
+        if (left <= 0) {
+          btn.disabled = false;
+          btn.textContent = base;
+          if (timer) { clearInterval(timer); timer = null; }
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = base + " (" + left + ")";
+        left -= 1;
+      }
+      if (left > 0) { tick(); timer = setInterval(tick, 1000); }
+
+      btn.addEventListener("click", function () {
+        if (busy || btn.disabled) return;
+        if (timer) clearInterval(timer);
+        bar.remove();
+        send(origin.message);
+      });
+      return row;
+    }
+
+    // Everything that hangs off a finished answer, in one place so the
+    // streaming and JSON paths cannot drift apart.
+    function decorate(row, origin, result) {
+      var host = row.querySelector(".mh-row-body") || row;
+      addCards(host, result.cards);
+      if (result.pending) addPendingCard(row, result.pending);
+      addMsgActions(host, origin, result.reply || "");
+      addSuggestions(host, result.suggestions);
+      scrollDown();
+    }
+
     var attached = null; // {file, dataUrl} while a photo is waiting to be sent
 
     function buildPayload(message) {
@@ -305,7 +507,7 @@
     }
 
     // ---- Streaming transport, with the plain JSON endpoint as fallback ----
-    async function streamTurn(payload, typing, photo) {
+    async function streamTurn(payload, typing, photo, origin) {
       var sent = requestBody(payload, photo);
       var res = await fetch(cfg.urls.stream, {
         method: "POST",
@@ -354,7 +556,10 @@
       if (!result) throw new Error("stream ended early");
       if (result.type === "error") {
         if (row) row.remove(); else typing.remove();
-        addMessage(result.message || labels.genericError || "Error", "bot");
+        addErrorRow(result.message, origin, {
+          retryable: result.retryable,
+          retryAfter: result.retry_after,
+        });
         return;
       }
 
@@ -365,10 +570,10 @@
         if (bubble && result.reply) bubble.innerHTML = formatReply(result.reply);
       }
       row.removeAttribute("aria-busy");
-      if (result.pending) addPendingCard(row, result.pending);
+      decorate(row, origin, result);
     }
 
-    async function jsonTurn(payload, typing, photo) {
+    async function jsonTurn(payload, typing, photo, origin) {
       var sent = requestBody(payload, photo);
       var res = await fetch(cfg.urls.chat, {
         method: "POST",
@@ -377,9 +582,16 @@
       });
       var data = await res.json().catch(function () { return {}; });
       typing.remove();
-      var ok = res.ok && data.reply;
-      var row = addMessage(ok ? data.reply : (data.error || labels.genericError || "Error"), "bot");
-      if (ok && data.pending) addPendingCard(row, data.pending);
+      if (!res.ok || !data.reply) {
+        // "Busy" and "too many questions" are waits, not failures, and the
+        // server says so — offer the retry rather than a dead end.
+        addErrorRow(data.error, origin, {
+          retryable: data.retryable,
+          retryAfter: data.retry_after,
+        });
+        return;
+      }
+      decorate(addMessage(data.reply, "bot"), origin, data);
     }
 
     // `displayAs` lets Confirm/Cancel show a short label while the precise
@@ -397,23 +609,26 @@
       setBusy(true);
       var typing = addTyping();
       var payload = buildPayload(message);
+      // What this answer came from, so it can be asked again. A photo turn
+      // is not replayable, which addMsgActions/addErrorRow honour.
+      var origin = { message: message, hasPhoto: !!photo };
 
       try {
         if (cfg.urls.stream) {
           try {
-            await streamTurn(payload, typing, photo);
+            await streamTurn(payload, typing, photo, origin);
           } catch (streamError) {
             // Proxies and older browsers can break SSE; the JSON endpoint
             // produces the same answer, just without the live updates.
             if (!document.body.contains(typing)) throw streamError;
-            await jsonTurn(payload, typing, photo);
+            await jsonTurn(payload, typing, photo, origin);
           }
         } else {
-          await jsonTurn(payload, typing, photo);
+          await jsonTurn(payload, typing, photo, origin);
         }
       } catch (e) {
         if (document.body.contains(typing)) typing.remove();
-        addMessage(labels.networkError || "Network error.", "bot");
+        addErrorRow(labels.networkError || "Network error.", origin, { retryable: true });
       } finally {
         setBusy(false);
         n.input.focus();
@@ -566,9 +781,23 @@
       });
     })();
 
-    (cfg.history || []).forEach(function (m) {
-      addMessage(m.text, m.role === "user" ? "user" : "bot", m.time);
-    });
+    // Replayed turns get copy / ask-again too, so an answer from before the
+    // page reload behaves like one from this minute. Cards and suggestions
+    // are not stored with a turn, so those are simply absent there.
+    (function replayHistory() {
+      var lastAsked = "";
+      (cfg.history || []).forEach(function (m) {
+        var who = m.role === "user" ? "user" : "bot";
+        var row = addMessage(m.text, who, m.time);
+        if (who === "user") { lastAsked = m.text || ""; return; }
+        addMsgActions(
+          row.querySelector(".mh-row-body") || row,
+          { message: lastAsked, hasPhoto: false },
+          m.text || ""
+        );
+      });
+      scrollDown(true);
+    })();
 
     return {
       send: send,

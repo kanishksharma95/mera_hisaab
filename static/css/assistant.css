@@ -185,6 +185,77 @@
   .mh-ai-hint { font-size: .72rem; color: var(--mh-text-muted); text-align: center; margin-top: .5rem; }
   .mh-ai-hint i { color: var(--mh-warning); }
 
+  /* ---- Result cards (the figures behind an answer) ---- */
+  .mh-card {
+    margin-top: .55rem; border: 1px solid var(--mh-border); border-radius: var(--mh-radius);
+    background: var(--mh-card-bg); padding: .7rem .8rem; box-shadow: var(--mh-shadow-sm);
+    width: 100%;
+  }
+  .mh-card-title {
+    font-size: .72rem; font-weight: 700; letter-spacing: .4px; text-transform: uppercase;
+    color: var(--mh-text-muted); margin-bottom: .5rem;
+  }
+  .mh-card-note { font-size: .74rem; color: var(--mh-text-muted); margin-top: .5rem; }
+  .mh-card-more { font-size: .75rem; color: var(--mh-text-muted); margin-top: .4rem; text-align: center; }
+
+  /* Figures: the headline one leads, the rest support it. */
+  .mh-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem .7rem; }
+  .mh-stat { min-width: 0; }
+  .mh-stat .n { display: block; font-weight: 700; font-size: 1.02rem; line-height: 1.2;
+                color: var(--mh-text); overflow-wrap: anywhere; }
+  .mh-stat .l { display: block; font-size: .72rem; color: var(--mh-text-muted); margin-top: .1rem; }
+  .mh-stat.lead { grid-column: 1 / -1; }
+  .mh-stat.lead .n { font-size: 1.6rem; color: var(--mh-primary); letter-spacing: -.5px; }
+
+  /* Rows: name, a quiet detail, the amount, and at most one action. */
+  .mh-card-list { list-style: none; margin: 0; padding: 0; }
+  .mh-card-row {
+    display: flex; align-items: center; gap: .5rem; padding: .4rem 0;
+    border-bottom: 1px dashed var(--mh-border); font-size: .86rem;
+  }
+  .mh-card-row:last-child { border-bottom: 0; }
+  .mh-card-row .t { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .mh-card-row .t small { display: block; font-weight: 400; font-size: .72rem; color: var(--mh-text-muted); }
+  .mh-card-row .v { flex: 0 0 auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .mh-card-row .v.danger { color: var(--mh-danger, #dc2626); }
+  .mh-card-row .v.warn { color: var(--mh-warning, #d97706); }
+  .mh-card-row .v.ok { color: var(--mh-success, #16a34a); }
+  .mh-card-act {
+    flex: 0 0 auto; display: inline-flex; align-items: center; gap: .25rem;
+    font-size: .74rem; font-weight: 600; text-decoration: none;
+    color: var(--mh-success, #16a34a); border: 1px solid currentColor;
+    border-radius: 999px; padding: .15rem .5rem; white-space: nowrap;
+  }
+  .mh-card-act:hover { color: #fff; background: var(--mh-success, #16a34a); border-color: transparent; }
+
+  /* ---- Follow-up suggestions under an answer ---- */
+  .mh-suggest { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; }
+  .mh-suggest .mh-chip { padding: .35rem .75rem; font-size: .79rem; box-shadow: none; }
+  .mh-suggest .mh-chip i { font-size: .8rem; }
+
+  /* ---- Copy / ask-again, revealed on hover or keyboard focus ---- */
+  .mh-msg-acts { display: flex; gap: .25rem; margin-top: .3rem; opacity: 0; transition: opacity .15s ease; }
+  .mh-row:hover .mh-msg-acts, .mh-msg-acts:focus-within { opacity: 1; }
+  @media (hover: none) { .mh-msg-acts { opacity: 1; } }
+  .mh-msg-act {
+    width: 26px; height: 26px; border-radius: 7px; border: 0; padding: 0;
+    background: transparent; color: var(--mh-text-muted); font-size: .8rem;
+    display: grid; place-items: center; transition: all .12s ease;
+  }
+  .mh-msg-act:hover { background: var(--mh-bg); color: var(--mh-primary); }
+  .mh-msg-act:focus-visible { outline: 2px solid var(--mh-primary); outline-offset: 1px; }
+
+  /* ---- A turn that could not run: a wait, not a dead end ---- */
+  .mh-row-err .mh-bubble { border-color: var(--mh-warning, #d97706); }
+  .mh-retry { margin-top: .45rem; }
+  .mh-retry button {
+    border: 1px solid var(--mh-border); background: var(--mh-card-bg); color: var(--mh-text);
+    border-radius: 999px; padding: .3rem .85rem; font-size: .79rem; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .mh-retry button:hover:not(:disabled) { border-color: var(--mh-primary); color: var(--mh-primary); }
+  .mh-retry button:disabled { opacity: .55; cursor: not-allowed; }
+
   /* ---- Confirmation card (write actions) ---- */
   .mh-confirm {
     margin-top: .55rem; border: 1px solid var(--mh-border); border-left: 4px solid var(--mh-warning);
@@ -260,6 +331,9 @@
 .mh-ai-dock .mh-ai-ava { width: 34px; height: 34px; border-radius: 11px; font-size: 1rem; }
 .mh-ai-dock .mh-ai-welcome { padding: 1.2rem .8rem; }
 .mh-ai-dock .mh-ai-welcome .big { font-size: 2rem; }
+.mh-ai-dock .mh-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem .5rem; }
+.mh-ai-dock .mh-stat.lead .n { font-size: 1.35rem; }
+.mh-ai-dock .mh-card { padding: .6rem .65rem; }
 
 /* Jump back to the newest message after scrolling up mid-answer. */
 .mh-jump-anchor { position: relative; height: 0; flex: 0 0 auto; }

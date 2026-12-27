@@ -593,14 +593,21 @@ def ai_chat_stream(request):
         try:
             check_rate_limit(request.business.id)
         except AssistantRateLimited as limited:
-            yield pack({"type": "error", "message": _rate_limit_message(limited)})
+            # retry_after lets the browser offer a timed retry instead of a
+            # dead end; the wording still comes from the server.
+            yield pack({
+                "type": "error",
+                "message": _rate_limit_message(limited),
+                "retry_after": limited.retry_after,
+                "retryable": True,
+            })
             return
 
         try:
             with capacity_slot():
                 yield from _stream_events(request, chat, history, pack)
         except AssistantBusy:
-            yield pack({"type": "error", "message": _BUSY_MESSAGE})
+            yield pack({"type": "error", "message": _BUSY_MESSAGE, "retryable": True})
 
     response = StreamingHttpResponse(events(), content_type="text/event-stream")
     response["Cache-Control"] = "no-cache"
@@ -634,14 +641,16 @@ def _stream_events(request, chat, history, pack):
                 "type": "done",
                 "reply": reply,
                 "pending": event.get("pending"),
+                "cards": event.get("cards") or [],
+                "suggestions": event.get("suggestions") or [],
             })
     except AgentUnavailable:
-        yield pack({"type": "error", "message": _UNAVAILABLE_MESSAGE})
+        yield pack({"type": "error", "message": _UNAVAILABLE_MESSAGE, "retryable": True})
     except Exception:  # pragma: no cover - defensive; don't leak internals
         import logging
 
         logging.getLogger(__name__).exception("AI assistant stream failed")
-        yield pack({"type": "error", "message": _GENERIC_ERROR_MESSAGE})
+        yield pack({"type": "error", "message": _GENERIC_ERROR_MESSAGE, "retryable": True})
 
 
 @business_required
@@ -668,7 +677,14 @@ def ai_chat(request):
     try:
         check_rate_limit(request.business.id)
     except AssistantRateLimited as limited:
-        response = JsonResponse({"error": _rate_limit_message(limited)}, status=429)
+        response = JsonResponse(
+            {
+                "error": _rate_limit_message(limited),
+                "retry_after": limited.retry_after,
+                "retryable": True,
+            },
+            status=429,
+        )
         response["Retry-After"] = str(limited.retry_after)
         return response
 
@@ -686,14 +702,18 @@ def ai_chat(request):
                 image=chat.image,
             )
     except AssistantBusy:
-        return JsonResponse({"error": _BUSY_MESSAGE}, status=503)
+        return JsonResponse({"error": _BUSY_MESSAGE, "retryable": True}, status=503)
     except AgentUnavailable:
-        return JsonResponse({"error": _UNAVAILABLE_MESSAGE}, status=503)
+        return JsonResponse(
+            {"error": _UNAVAILABLE_MESSAGE, "retryable": True}, status=503
+        )
     except Exception:  # pragma: no cover - defensive; don't leak internals
         import logging
 
         logging.getLogger(__name__).exception("AI assistant turn failed")
-        return JsonResponse({"error": _GENERIC_ERROR_MESSAGE}, status=500)
+        return JsonResponse(
+            {"error": _GENERIC_ERROR_MESSAGE, "retryable": True}, status=500
+        )
 
     reply = result.get("reply") or ""
     _store_assistant_actions(request, chat.message, result.get("actions") or [])
@@ -705,7 +725,12 @@ def ai_chat(request):
         ],
     )
 
-    return JsonResponse({"reply": reply, "pending": result.get("pending")})
+    return JsonResponse({
+        "reply": reply,
+        "pending": result.get("pending"),
+        "cards": result.get("cards") or [],
+        "suggestions": result.get("suggestions") or [],
+    })
 
 
 @business_required
