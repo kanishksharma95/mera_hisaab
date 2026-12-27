@@ -73,8 +73,8 @@
   .mh-row.user .mh-mini-ava { background: linear-gradient(135deg, #64748b, #475569); box-shadow: none; }
 
   .mh-bubble {
-    max-width: 80%; padding: .7rem .95rem; border-radius: 18px;
-    line-height: 1.55; font-size: .95rem; word-wrap: break-word; overflow-wrap: anywhere;
+    max-width: 80%; width: fit-content; padding: .7rem .95rem; border-radius: 18px;
+    line-height: 1.55; font-size: .95rem; word-wrap: break-word; overflow-wrap: break-word;
   }
   .mh-row.bot .mh-bubble {
     background: var(--mh-card-bg); color: var(--mh-text);
