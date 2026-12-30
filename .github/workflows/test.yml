@@ -61,6 +61,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Collect static files
+        # WhiteNoise's CompressedManifestStaticFilesStorage resolves every
+        # {% static %} tag through staticfiles.json. Without collectstatic
+        # that manifest does not exist and EVERY template render raises
+        # "Missing staticfiles manifest entry", which looks like 54 unrelated
+        # test errors. It passes locally only because staticfiles/ is already
+        # on disk there — and it is gitignored, so CI starts without it.
+        run: python manage.py collectstatic --noinput --verbosity 0
+
       - name: Check for missing migrations
         # Catches the classic "model changed, migration never generated" bug
         # that only shows up as a deploy-time failure on Render.
