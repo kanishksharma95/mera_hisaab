@@ -39,9 +39,10 @@ jobs:
 
     steps:
       - name: Install a matching pg_dump
-        # The runner ships pg_dump 16; managed Postgres is often 17. A dump
-        # with an older client against a newer server aborts with a version
-        # mismatch, so pull the client straight from PGDG.
+        # The runner ships pg_dump 16; this Neon project runs PostgreSQL
+        # 18.7 (verified 2026-12-30). pg_dump refuses to dump a server newer
+        # than itself -- "server version mismatch; aborting" -- so pull 18
+        # from PGDG. Re-check this pin whenever Neon upgrades the project.
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
@@ -50,7 +51,7 @@ jobs:
             https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
             | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-17
+          sudo apt-get install -y -qq postgresql-client-18
           pg_dump --version
 
       - name: Dump the database
