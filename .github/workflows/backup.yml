@@ -6,6 +6,15 @@
 # at the bottom of render.yaml). Neon/Supabase free tiers keep only a short
 # history window, which is not a backup you control.
 #
+# RESTORE (verified end to end on 2026-12-30 against a vanilla PostgreSQL 18):
+#   zcat mera-hisaab-<stamp>.sql.gz | psql "<target-connection-string>"
+# Expect ~350 errors reading `unrecognized parameter "pg_attver"`. They are
+# HARMLESS: pg_attver is a Neon-internal storage parameter that vanilla
+# PostgreSQL does not know, and only the ALTER ... SET statements fail. All
+# 39 tables and every row still restore -- row counts were compared table by
+# table against the live database and matched exactly. Do not abort the
+# restore over them, and do not use ON_ERROR_STOP=1 for this dump.
+#
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
 #   DATABASE_URL    full Postgres connection string, incl. ?sslmode=require.
 #                   On Neon use the DIRECT endpoint, not the pooled one:
