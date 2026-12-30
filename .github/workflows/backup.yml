@@ -92,8 +92,15 @@ jobs:
           SIZE=$(stat -c%s "$FILE")
           echo "compressed size: $SIZE bytes"
           test "$SIZE" -gt 10240 || { echo "::error::dump is suspiciously small"; exit 1; }
-          zcat "$FILE" | grep -q "CREATE TABLE public.sales_sale" \
-            || { echo "::error::dump is missing core tables"; exit 1; }
+          # grep -c, not grep -q: -q exits on the first match, zcat takes
+          # SIGPIPE, and `set -o pipefail` then fails the pipeline even though
+          # the table WAS found. -c consumes all input, so no broken pipe.
+          TABLES=$(zcat "$FILE" | grep -c '^CREATE TABLE public\.' || true)
+          echo "tables in dump: $TABLES"
+          test "$TABLES" -ge 30 \
+            || { echo "::error::only $TABLES tables in dump, expected >= 30"; exit 1; }
+          zcat "$FILE" | grep -c 'CREATE TABLE public.sales_sale' > /dev/null \
+            || { echo "::error::dump is missing the sales table"; exit 1; }
 
       - name: Upload to R2
         run: |
