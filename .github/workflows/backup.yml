@@ -7,7 +7,11 @@
 # history window, which is not a backup you control.
 #
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   DATABASE_URL    full Postgres connection string, incl. ?sslmode=require
+#   DATABASE_URL    full Postgres connection string, incl. ?sslmode=require.
+#                   On Neon use the DIRECT endpoint, not the pooled one:
+#                   drop '-pooler' from the hostname. Pooled connections go
+#                   through PgBouncer, which does not reliably support the
+#                   session-level features pg_dump needs.
 #   R2_ACCOUNT_ID   Cloudflare account id
 #   R2_BUCKET       bucket to write dumps into (a PRIVATE bucket)
 #   R2_ACCESS_KEY   R2 S3-API access key id
