@@ -15,9 +15,11 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
+# Runners are pinned, not 'ubuntu-latest': that label moved to Ubuntu 26.04,
+# which ships no prebuilt Python 3.11.9 and has no PGDG apt suite yet.
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     services:
@@ -72,7 +74,7 @@ jobs:
   deploy-check:
     # Verifies prod settings would actually boot, with the same hardening
     # checks Django applies in production (HSTS, secure cookies, DEBUG off).
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       DJANGO_SETTINGS_MODULE: config.settings.prod
