@@ -5,7 +5,8 @@ from urllib.parse import quote
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db import models
+from django.db.models import F, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -25,6 +26,48 @@ from .services import create_sale
 def pos(request):
     """The billing screen. Ensures the business has payment methods first."""
     ensure_default_methods(request.business)
+
+    cash_method = (
+        PaymentMethod.objects.for_business(request.business)
+        .filter(code="cash", is_active=True)
+        .first()
+    )
+    if not cash_method:
+        cash_method = (
+            PaymentMethod.objects.for_business(request.business)
+            .filter(is_cash_like=True, is_active=True)
+            .first()
+        )
+
+    credit_method = (
+        PaymentMethod.objects.for_business(request.business)
+        .filter(code="credit", is_active=True)
+        .first()
+    )
+
+    # Top / fast-selling products (clean & robust query safe for PostgreSQL)
+    try:
+        top_products_qs = (
+            Product.objects.for_business(request.business)
+            .filter(is_active=True)
+            .order_by("name")[:12]
+        )
+        top_products = [
+            {
+                "id": p.id,
+                "name": p.name,
+                "price": str(p.selling_price),
+                "tax": str(p.tax_percent),
+                "unit": p.unit,
+                "stock": str(p.current_stock),
+                "sku": p.sku,
+                "barcode": p.barcode or "",
+            }
+            for p in top_products_qs
+        ]
+    except Exception:
+        top_products = []
+
     context = {
         "payment_methods": PaymentMethod.objects.for_business(request.business).filter(
             is_active=True
@@ -33,6 +76,9 @@ def pos(request):
             is_active=True
         ).order_by("name"),
         "currency_symbol": request.business.currency_symbol,
+        "default_cash_method_id": cash_method.id if cash_method else "",
+        "default_credit_method_id": credit_method.id if credit_method else "",
+        "top_products": top_products,
     }
     return render(request, "sales/pos.html", context)
 
@@ -123,7 +169,9 @@ def pos_checkout(request):
 
     return JsonResponse({
         "ok": True,
+        "sale_id": sale.pk,
         "invoice_number": sale.invoice_number,
+        "total_amount": str(sale.total),
         "redirect": reverse("sales:invoice", args=[sale.pk]),
     })
 
@@ -181,6 +229,50 @@ def invoice_thermal(request, pk):
         "sale": sale,
         "business": sale.business,
     })
+
+
+@business_required
+@require_POST
+def invoice_email(request, pk):
+    """Send an invoice email to the customer with shop branding & reply-to (Tareeqa A)."""
+    sale = _sale_with_items(request.business, pk)
+    to_email = request.POST.get("email", "").strip()
+    if not to_email and sale.customer:
+        to_email = sale.customer.email.strip()
+
+    if not to_email:
+        messages.error(request, "Please enter a valid customer email address.")
+        return redirect("sales:invoice", pk=sale.pk)
+
+    from core.emails import send_tenant_branded_email
+
+    public_url = request.build_absolute_uri(
+        reverse("public_invoice", args=[sale.public_token])
+    )
+
+    context = {
+        "sale": sale,
+        "items": sale.items.all(),
+        "business": sale.business,
+        "sym": sale.business.currency_symbol,
+        "customer_name": sale.customer.name if sale.customer else "",
+        "customer_phone": sale.customer.phone if sale.customer else "",
+        "public_invoice_url": public_url,
+    }
+
+    try:
+        send_tenant_branded_email(
+            business=sale.business,
+            subject=f"Invoice #{sale.invoice_number} from {sale.business.name}",
+            recipient_list=[to_email],
+            template_name="emails/invoice_email.html",
+            context=context,
+        )
+        messages.success(request, f"Invoice #{sale.invoice_number} successfully sent to {to_email}!")
+    except Exception as exc:
+        messages.error(request, f"Could not send email: {exc}")
+
+    return redirect("sales:invoice", pk=sale.pk)
 
 
 

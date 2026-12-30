@@ -8,6 +8,7 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from core import views as core_views
 from customers import views as customer_views
 from sales import views as sales_views
 
@@ -17,7 +18,8 @@ admin.site.site_title = "Mera Hisaab Admin"
 admin.site.index_title = "Platform administration"
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    path("healthz/", core_views.healthz, name="healthz"),
+    path(settings.ADMIN_URL, admin.site.urls),
     path("accounts/", include("accounts.urls")),
     path("products/", include("products.urls")),
     path("inventory/", include("inventory.urls")),

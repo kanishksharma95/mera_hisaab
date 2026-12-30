@@ -72,6 +72,17 @@ class CustomerViewTests(TestCase):
         c = Customer.objects.get(name="Rahul")
         self.assertEqual(c.business, self.business)
 
+    def test_create_customer_with_opening_balance(self):
+        self.client.post(
+            reverse("customers:add"),
+            {"name": "Suresh", "credit_limit": "0", "opening_balance": "2500"},
+        )
+        c = Customer.objects.get(name="Suresh")
+        self.assertEqual(c.current_balance, Decimal("2500.00"))
+        entry = c.ledger_entries.first()
+        self.assertEqual(entry.amount, Decimal("2500.00"))
+        self.assertEqual(entry.description, "Pichla Udhaar / Opening Balance")
+
     def test_record_payment_via_view(self):
         c = Customer.objects.create(business=self.business, name="Simran")
         record_charge(customer=c, amount=Decimal("4800"))
@@ -125,3 +136,77 @@ class CustomerTenantIsolationTests(TestCase):
         self.assertEqual(resp.status_code, 404)
         self.cust_b.refresh_from_db()
         self.assertEqual(self.cust_b.current_balance, Decimal("0.00"))
+
+
+class EmailReminderTests(TestCase):
+    def setUp(self):
+        self.user, self.business = make_user_with_business("shop@sharma.com", "Sharma Store")
+        self.client.force_login(self.user)
+        session = self.client.session
+        session["active_business_id"] = self.business.id
+        session.save()
+        self.customer = Customer.objects.create(
+            business=self.business, name="Ramesh", email="ramesh@gmail.com",
+        )
+        record_charge(customer=self.customer, amount=Decimal("2500"))
+
+    def test_send_email_reminder_success(self):
+        from django.core import mail
+        resp = self.client.post(
+            reverse("customers:email_reminder", args=[self.customer.pk]),
+            {"email": "ramesh@gmail.com"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1)
+        sent = mail.outbox[0]
+        self.assertEqual(sent.to, ["ramesh@gmail.com"])
+        self.assertIn("Sharma Store (via Mera Hisaab)", sent.from_email)
+        self.assertEqual(sent.reply_to, ["shop@sharma.com"])
+        self.assertIn("2500", sent.subject)
+
+    def test_send_email_reminder_no_balance(self):
+        c_clear = Customer.objects.create(business=self.business, name="Clean Customer", email="c@test.com")
+        resp = self.client.post(
+            reverse("customers:email_reminder", args=[c_clear.pk]),
+            {"email": "c@test.com"},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "no pending udhaar")
+
+
+class CustomerServicesTests(TestCase):
+    def setUp(self):
+        self.user, self.business = make_user_with_business("custserv@shop.com", "Cust Store")
+
+    def test_customer_crud_services(self):
+        from django.core.exceptions import ValidationError
+        from .services import create_customer, deactivate_customer, update_customer
+
+        # Required name
+        with self.assertRaises(ValidationError):
+            create_customer(business=self.business, name="")
+
+        cust = create_customer(
+            business=self.business,
+            name="Rahul Sharma",
+            phone="9876543210",
+            email="rahul@example.com",
+            credit_limit="5000",
+            notes="Regular patron",
+        )
+        self.assertEqual(cust.name, "Rahul Sharma")
+        self.assertEqual(cust.phone, "9876543210")
+        self.assertEqual(cust.credit_limit, Decimal("5000.00"))
+        self.assertEqual(cust.current_balance, Decimal("0.00"))
+
+        # Update
+        updated = update_customer(customer=cust, phone="9999999999", credit_limit="10000")
+        self.assertEqual(updated.phone, "9999999999")
+        self.assertEqual(updated.credit_limit, Decimal("10000.00"))
+
+        # Deactivate
+        deactivate_customer(customer=updated)
+        updated.refresh_from_db()
+        self.assertFalse(updated.is_active)
+

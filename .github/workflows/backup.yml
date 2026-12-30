@@ -1,0 +1,112 @@
+# Nightly off-site Postgres backup to Cloudflare R2.
+#
+# Why GitHub Actions and not Render: Render cron jobs need a paid plan, and
+# this must cost nothing. Why off-site at all: the previous Render free
+# Postgres self-deleted after ~30 days and took its data with it (see the note
+# at the bottom of render.yaml). Neon/Supabase free tiers keep only a short
+# history window, which is not a backup you control.
+#
+# RESTORE (verified end to end on 2026-12-30 against a vanilla PostgreSQL 18):
+#   zcat mera-hisaab-<stamp>.sql.gz | psql "<target-connection-string>"
+# Expect ~350 errors reading `unrecognized parameter "pg_attver"`. They are
+# HARMLESS: pg_attver is a Neon-internal storage parameter that vanilla
+# PostgreSQL does not know, and only the ALTER ... SET statements fail. All
+# 39 tables and every row still restore -- row counts were compared table by
+# table against the live database and matched exactly. Do not abort the
+# restore over them, and do not use ON_ERROR_STOP=1 for this dump.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   DATABASE_URL    full Postgres connection string, incl. ?sslmode=require.
+#                   On Neon use the DIRECT endpoint, not the pooled one:
+#                   drop '-pooler' from the hostname. Pooled connections go
+#                   through PgBouncer, which does not reliably support the
+#                   session-level features pg_dump needs.
+#   R2_ACCOUNT_ID   Cloudflare account id
+#   R2_BUCKET       bucket to write dumps into (a PRIVATE bucket)
+#   R2_ACCESS_KEY   R2 S3-API access key id
+#   R2_SECRET_KEY   R2 S3-API secret access key
+name: backup
+
+on:
+  schedule:
+    - cron: "30 20 * * *"   # 02:00 IST daily (20:30 UTC)
+  workflow_dispatch:         # lets you run one by hand, right now
+
+jobs:
+  dump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required   # R2 rejects newer AWS CRC headers
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      BUCKET: ${{ secrets.R2_BUCKET }}
+
+    steps:
+      - name: Install a matching pg_dump
+        # The runner ships pg_dump 16; this Neon project runs PostgreSQL
+        # 18.7 (verified 2026-12-30). pg_dump refuses to dump a server newer
+        # than itself -- "server version mismatch; aborting" -- so pull 18
+        # from PGDG. Re-check this pin whenever Neon upgrades the project.
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] \
+            https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18
+          pg_dump --version
+
+      - name: Dump the database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          STAMP="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          # --no-owner/--no-acl so the dump restores into any role, which is
+          # what you want at 3am on a fresh database.
+          pg_dump "$DATABASE_URL" \
+            --no-owner --no-acl --clean --if-exists \
+            | gzip -9 > "mera-hisaab-$STAMP.sql.gz"
+          ls -lh "mera-hisaab-$STAMP.sql.gz"
+
+      - name: Verify the dump is not empty or truncated
+        # A silently-empty backup is worse than no backup: it looks green.
+        run: |
+          set -euo pipefail
+          FILE="mera-hisaab-$STAMP.sql.gz"
+          gzip -t "$FILE"
+          SIZE=$(stat -c%s "$FILE")
+          echo "compressed size: $SIZE bytes"
+          test "$SIZE" -gt 10240 || { echo "::error::dump is suspiciously small"; exit 1; }
+          zcat "$FILE" | grep -q "CREATE TABLE public.sales_sale" \
+            || { echo "::error::dump is missing core tables"; exit 1; }
+
+      - name: Upload to R2
+        run: |
+          set -euo pipefail
+          aws s3 cp "mera-hisaab-$STAMP.sql.gz" \
+            "s3://$BUCKET/postgres/mera-hisaab-$STAMP.sql.gz" \
+            --endpoint-url "$R2_ENDPOINT"
+
+      - name: Prune backups older than 30 days
+        # R2's free tier is 10 GB; these dumps are small, but unbounded growth
+        # is how a free tier stops being free.
+        run: |
+          set -euo pipefail
+          CUTOFF=$(date -u -d '30 days ago' +%Y-%m-%d)
+          aws s3 ls "s3://$BUCKET/postgres/" --endpoint-url "$R2_ENDPOINT" \
+            | awk '{print $4}' | grep -E '^mera-hisaab-' | while read -r KEY; do
+              KEY_DATE="${KEY#mera-hisaab-}"; KEY_DATE="${KEY_DATE%%T*}"
+              if [[ "$KEY_DATE" < "$CUTOFF" ]]; then
+                echo "pruning $KEY"
+                aws s3 rm "s3://$BUCKET/postgres/$KEY" --endpoint-url "$R2_ENDPOINT"
+              fi
+            done

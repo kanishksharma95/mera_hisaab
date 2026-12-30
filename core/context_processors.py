@@ -15,6 +15,9 @@ def current_business(request):
 
     Memberships power the business switcher in the navbar.
     """
+    from core.assistant_images import max_upload_bytes, photos_enabled
+    from core.assistant_labels import action_labels, field_labels
+
     business = getattr(request, "business", None)
     memberships = []
     user = getattr(request, "user", None)
@@ -30,4 +33,13 @@ def current_business(request):
         "current_business": business,
         "current_membership": getattr(request, "membership", None),
         "user_memberships": memberships,
+        # Needed by the floating AI Sahayak widget, which renders on every
+        # in-app page rather than from one view.
+        "assistant_speech_langs": getattr(settings, "ASSISTANT_SPEECH_LANGS", []),
+        "assistant_photos_enabled": photos_enabled(),
+        "assistant_max_image_bytes": max_upload_bytes(),
+        # Plain-language names for the write-confirmation card, shared by the
+        # widget and the full chat page.
+        "assistant_action_labels": action_labels(),
+        "assistant_field_labels": field_labels(),
     }

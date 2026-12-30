@@ -1,0 +1,140 @@
+{% extends "layouts/app_base.html" %}
+{% load i18n static %}
+
+{% block title %}{% trans "AI Sahayak" %}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/assistant.css' %}">
+{% endblock %}
+
+{% block content %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+{{ chat_history|json_script:"chatHistory" }}
+{{ speech_langs|json_script:"speechLangs" }}
+{{ assistant_action_labels|json_script:"aiActionLabels" }}
+{{ assistant_field_labels|json_script:"aiFieldLabels" }}
+
+<div class="mh-ai">
+  <!-- Header -->
+  <div class="mh-ai-head">
+    <div class="mh-ai-ava"><i class="bi bi-robot"></i></div>
+    <div>
+      <h5>{% trans "AI Sahayak" %}</h5>
+      <div class="sub"><span class="mh-ai-dot"></span> {{ business.name }} · {% trans "Online" %}</div>
+    </div>
+    <button type="button" id="clearChat" class="mh-ai-clear" title="{% trans 'Clear chat' %}">
+      <i class="bi bi-arrow-counterclockwise"></i>
+    </button>
+  </div>
+
+  <!-- Messages -->
+  <div id="chatLog" class="mh-ai-log" role="log" aria-live="polite"
+       aria-relevant="additions" aria-label="{% trans 'Baat-cheet' %}">
+    <div data-assistant-welcome class="mh-ai-welcome">
+      <div class="big"><i class="bi bi-robot"></i></div>
+      <h4>{% trans "Namaste! 🙏" %}</h4>
+      <p class="text-muted mb-0">
+        {% trans "Main aapka AI Sahayak hoon. Bikri, udhaar, stock ya naya item — Hindi, Hinglish ya English mein kuch bhi poochhiye." %}
+      </p>
+      <div class="mh-chips">
+        <button type="button" class="mh-chip" data-q="Aaj ki bikri ka summary batao"><i class="bi bi-graph-up-arrow"></i> {% trans "Aaj ki bikri" %}</button>
+        <button type="button" class="mh-chip" data-q="Kaunsa maal khatam hone wala hai?"><i class="bi bi-box-seam"></i> {% trans "Low stock" %}</button>
+        <button type="button" class="mh-chip" data-q="Kis-kis grahak ka udhaar baaki hai?"><i class="bi bi-cash-stack"></i> {% trans "Udhaar baaki" %}</button>
+        <button type="button" class="mh-chip" data-q="Pichhle hafte ki sabse zyada bikne wali cheezein kaunsi hain?"><i class="bi bi-trophy"></i> {% trans "Top products" %}</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Composer -->
+  <div class="mh-ai-foot">
+    {# NOTE: no <form> + submit button on purpose — a native submit reloads the PWA page. #}
+    {% if photos_enabled %}
+    <div id="chatAttach" class="mh-attach-preview"></div>
+    <input type="file" id="chatFile" class="d-none" accept="image/*" capture="environment">
+    {% endif %}
+    <div class="mh-composer">
+      <textarea id="chatInput" rows="1" maxlength="2000"
+                placeholder="{% trans 'Yahaan likhiye…  (Enter se bhejein)' %}"></textarea>
+      {% if photos_enabled %}
+      <button type="button" id="chatAttachBtn" class="mh-attach"
+              aria-label="{% trans 'Bill ya khata ki photo bhejein' %}"
+              title="{% trans 'Bill ya khata ki photo bhejein' %}">
+        <i class="bi bi-camera-fill"></i>
+      </button>
+      {% endif %}
+      <button id="micBtn" type="button" class="mh-mic d-none" aria-label="{% trans 'Bol kar likhein' %}"
+              title="{% trans 'Bol kar likhein' %}">
+        <i class="bi bi-mic-fill"></i>
+      </button>
+      <button id="chatSend" type="button" class="mh-send" aria-label="{% trans 'Send' %}">
+        <i class="bi bi-send-fill ic"></i>
+        <i class="bi bi-arrow-repeat spin"></i>
+      </button>
+    </div>
+    {% if speech_langs|length > 1 %}
+    <div class="text-center mt-2">
+      <select id="speechLang" class="mh-lang" aria-label="{% trans 'Bolne ki bhasha' %}">
+        {% for code in speech_langs %}<option value="{{ code }}">{{ code }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="mh-ai-hint">
+      <i class="bi bi-shield-check"></i>
+      {% trans "Likhne/badalne wale kaam (sale, jama, naya item) par AI pehle confirmation maangega." %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/assistant.js' %}"></script>
+<script>
+(function () {
+  // Labels and URLs are resolved by Django here; assistant.js stays generic.
+  window.MeraHisaabAssistant.init({
+    csrf: document.getElementById("csrfToken").value,
+    urls: {
+      chat: "{% url 'core:ai_chat' %}",
+      stream: "{% url 'core:ai_chat_stream' %}",
+      clear: "{% url 'core:ai_chat_clear' %}"
+    },
+    nodes: {
+      log: document.getElementById("chatLog"),
+      input: document.getElementById("chatInput"),
+      send: document.getElementById("chatSend"),
+      mic: document.getElementById("micBtn"),
+      lang: document.getElementById("speechLang"),
+      clear: document.getElementById("clearChat"),
+      attach: document.getElementById("chatAttachBtn"),
+      file: document.getElementById("chatFile"),
+      preview: document.getElementById("chatAttach")
+    },
+    maxImageBytes: {{ max_image_bytes }},
+    labels: {
+      confirmTitle: "{% trans 'Confirm karein' %}",
+      confirmYes: "{% trans 'Haan, kar do' %}",
+      confirmNo: "{% trans 'Rehne do' %}",
+      confirmedNote: "{% trans 'Confirm kiya gaya' %}",
+      cancelledNote: "{% trans 'Cancel kiya gaya' %}",
+      genericError: "{% trans 'Kuch gadbad ho gayi. Dobara koshish karein.' %}",
+      networkError: "{% trans 'Network error. Internet check karke dobara koshish karein.' %}",
+      photoSent: "{% trans 'Photo bheji' %}",
+      removePhoto: "{% trans 'Photo hatayein' %}",
+      photoTooBig: "{% trans 'Photo bahut badi hai. Chhoti photo bhejein.' %}",
+      photoUnreadable: "{% trans 'Yeh photo padhi nahi ja saki. Dobara kheenchein.' %}",
+      thinking: "{% trans 'AI Sahayak soch raha hai…' %}",
+      jumpLatest: "{% trans 'Naye message par jayein' %}",
+      andMore: "{% trans 'aur' %}",
+      copy: "{% trans 'Jawab copy karein' %}",
+      retry: "{% trans 'Yeh sawaal dobara poochhein' %}",
+      retryNow: "{% trans 'Dobara koshish karein' %}"
+    },
+    actionLabels: JSON.parse(document.getElementById("aiActionLabels").textContent),
+    fieldLabels: JSON.parse(document.getElementById("aiFieldLabels").textContent),
+    speechLangs: JSON.parse(document.getElementById("speechLangs").textContent),
+    history: JSON.parse(document.getElementById("chatHistory").textContent),
+    reloadOnClear: true
+  }).focus();
+})();
+</script>
+{% endblock %}

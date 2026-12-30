@@ -1,0 +1,138 @@
+{% load i18n static %}
+{# Floating AI Sahayak. Same chat as the full page, same JS module — it just
+   lives in a corner so the shopkeeper never has to leave what they're doing. #}
+<button type="button" id="aiFab" class="mh-ai-fab" aria-label="{% trans 'AI Sahayak' %}"
+        aria-expanded="false" aria-controls="aiDock">
+  <i class="bi bi-robot open-ic"></i>
+  <i class="bi bi-chevron-down close-ic"></i>
+</button>
+
+<div id="aiDock" class="mh-ai-dock" role="dialog" aria-label="{% trans 'AI Sahayak' %}">
+  <div class="mh-ai-head">
+    <div class="mh-ai-ava"><i class="bi bi-robot"></i></div>
+    <div>
+      <h5 class="h6 mb-0">{% trans "AI Sahayak" %}</h5>
+      <div class="sub"><span class="mh-ai-dot"></span> {{ current_business.name }}</div>
+    </div>
+    <button type="button" id="aiDockClear" class="mh-ai-clear" title="{% trans 'Clear chat' %}">
+      <i class="bi bi-arrow-counterclockwise"></i>
+    </button>
+  </div>
+
+  <div id="aiDockLog" class="mh-ai-log" role="log" aria-live="polite"
+       aria-relevant="additions" aria-label="{% trans 'Baat-cheet' %}">
+    <div data-assistant-welcome class="mh-ai-welcome">
+      <div class="big"><i class="bi bi-robot"></i></div>
+      <p class="text-muted mb-0 small">
+        {% trans "Is page ke baare mein ya dukaan ke hisaab ke baare mein kuch bhi poochhiye." %}
+      </p>
+      <div class="mh-chips">
+        <button type="button" class="mh-chip" data-q="{% trans 'Aaj ki bikri ka summary batao' %}">
+          <i class="bi bi-graph-up-arrow"></i> {% trans "Aaj ki bikri" %}
+        </button>
+        <button type="button" class="mh-chip" data-q="{% trans 'Kaunsa maal khatam hone wala hai?' %}">
+          <i class="bi bi-box-seam"></i> {% trans "Low stock" %}
+        </button>
+      </div>
+      <a class="small d-inline-block mt-3" href="{% url 'core:ai_assistant' %}">
+        {% trans "Poora chat kholein" %} <i class="bi bi-arrow-right-short"></i>
+      </a>
+    </div>
+  </div>
+
+  <div class="mh-ai-foot">
+    {% if assistant_photos_enabled %}
+    <div id="aiDockAttach" class="mh-attach-preview"></div>
+    <input type="file" id="aiDockFile" class="d-none" accept="image/*" capture="environment">
+    {% endif %}
+    <div class="mh-composer">
+      <textarea id="aiDockInput" rows="1" maxlength="2000"
+                placeholder="{% trans 'Yahaan likhiye…' %}"></textarea>
+      {% if assistant_photos_enabled %}
+      <button type="button" id="aiDockAttachBtn" class="mh-attach"
+              aria-label="{% trans 'Bill ya khata ki photo bhejein' %}"
+              title="{% trans 'Bill ya khata ki photo bhejein' %}">
+        <i class="bi bi-camera-fill"></i>
+      </button>
+      {% endif %}
+      <button type="button" id="aiDockMic" class="mh-mic d-none"
+              aria-label="{% trans 'Bol kar likhein' %}" title="{% trans 'Bol kar likhein' %}">
+        <i class="bi bi-mic-fill"></i>
+      </button>
+      <button type="button" id="aiDockSend" class="mh-send" aria-label="{% trans 'Send' %}">
+        <i class="bi bi-send-fill ic"></i>
+        <i class="bi bi-arrow-repeat spin"></i>
+      </button>
+    </div>
+  </div>
+</div>
+
+{{ assistant_speech_langs|json_script:"dockSpeechLangs" }}
+{{ assistant_action_labels|json_script:"dockActionLabels" }}
+{{ assistant_field_labels|json_script:"dockFieldLabels" }}
+<script src="{% static 'js/assistant.js' %}"></script>
+<script>
+(function () {
+  var fab = document.getElementById("aiFab");
+  var dock = document.getElementById("aiDock");
+  var token = document.querySelector("input[name=csrfmiddlewaretoken]");
+
+  var chatApi = window.MeraHisaabAssistant.init({
+    csrf: token ? token.value : "{{ csrf_token }}",
+    urls: {
+      chat: "{% url 'core:ai_chat' %}",
+      stream: "{% url 'core:ai_chat_stream' %}",
+      clear: "{% url 'core:ai_chat_clear' %}"
+    },
+    nodes: {
+      log: document.getElementById("aiDockLog"),
+      input: document.getElementById("aiDockInput"),
+      send: document.getElementById("aiDockSend"),
+      mic: document.getElementById("aiDockMic"),
+      lang: null,
+      clear: document.getElementById("aiDockClear"),
+      attach: document.getElementById("aiDockAttachBtn"),
+      file: document.getElementById("aiDockFile"),
+      preview: document.getElementById("aiDockAttach")
+    },
+    maxImageBytes: {{ assistant_max_image_bytes }},
+    labels: {
+      confirmTitle: "{% trans 'Confirm karein' %}",
+      confirmYes: "{% trans 'Haan, kar do' %}",
+      confirmNo: "{% trans 'Rehne do' %}",
+      confirmedNote: "{% trans 'Confirm kiya gaya' %}",
+      cancelledNote: "{% trans 'Cancel kiya gaya' %}",
+      genericError: "{% trans 'Kuch gadbad ho gayi. Dobara koshish karein.' %}",
+      networkError: "{% trans 'Network error. Internet check karke dobara koshish karein.' %}",
+      photoSent: "{% trans 'Photo bheji' %}",
+      removePhoto: "{% trans 'Photo hatayein' %}",
+      photoTooBig: "{% trans 'Photo bahut badi hai. Chhoti photo bhejein.' %}",
+      photoUnreadable: "{% trans 'Yeh photo padhi nahi ja saki. Dobara kheenchein.' %}",
+      thinking: "{% trans 'AI Sahayak soch raha hai…' %}",
+      jumpLatest: "{% trans 'Naye message par jayein' %}",
+      andMore: "{% trans 'aur' %}",
+      copy: "{% trans 'Jawab copy karein' %}",
+      retry: "{% trans 'Yeh sawaal dobara poochhein' %}",
+      retryNow: "{% trans 'Dobara koshish karein' %}"
+    },
+    actionLabels: JSON.parse(document.getElementById("dockActionLabels").textContent),
+    fieldLabels: JSON.parse(document.getElementById("dockFieldLabels").textContent),
+    speechLangs: JSON.parse(document.getElementById("dockSpeechLangs").textContent),
+    // Tells the agent which screen the shopkeeper is looking at.
+    pageContext: function () {
+      return { path: window.location.pathname, title: document.title };
+    }
+  });
+
+  fab.addEventListener("click", function () {
+    var open = dock.classList.toggle("open");
+    fab.classList.toggle("open", open);
+    fab.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open && chatApi) chatApi.focus();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && dock.classList.contains("open")) fab.click();
+  });
+})();
+</script>

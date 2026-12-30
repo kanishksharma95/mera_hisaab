@@ -5,10 +5,15 @@ services:
     branch: dev
     plan: free
     buildCommand: "./render_build.sh"
-    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120"
+    # --timeout must stay ABOVE the agent's own 120s turn limit, otherwise
+    # gunicorn kills the worker mid-answer instead of letting the agent give up.
+    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers $WEB_CONCURRENCY --timeout 150"
+    healthCheckPath: /healthz/
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
+      - key: WEB_CONCURRENCY
+        value: "2"
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.prod
       - key: DJANGO_SECRET_KEY
@@ -19,13 +24,83 @@ services:
         value: ".onrender.com,localhost,127.0.0.1"
       - key: DJANGO_CSRF_TRUSTED_ORIGINS
         value: "https://*.onrender.com"
+      # External persistent Postgres (Neon/Supabase free tier — does NOT expire,
+      # unlike Render's free DB which self-deletes after ~30 days).
+      # Paste the FULL connection string (incl. ?sslmode=require) into the
+      # Render dashboard; sync:false keeps the secret OUT of git.
       - key: DATABASE_URL
-        fromDatabase:
-          name: mera-hisaab-db
+        sync: false
+      # Shared cache for rate-limit + axes counters across gunicorn workers.
+      # If this service is removed, the app falls back to in-memory cache.
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: mera-hisaab-redis
           property: connectionString
+      # Force Postgres in prod (never silently fall back to SQLite).
+      - key: USE_SQLITE
+        value: "0"
+      # --- AI Sahayak ---
+      # Gemini key for the assistant. sync:false keeps it OUT of git — set the
+      # value in the Render dashboard. Without it the app still boots, but the
+      # assistant fails on the first question.
+      - key: GOOGLE_API_KEY
+        sync: false
+      # Only WEB_CONCURRENCY workers exist (2). Allowing 2 simultaneous agent
+      # turns would let the assistant occupy BOTH and stall the whole shop app,
+      # so cap it at one and leave a worker free for ordinary pages.
+      - key: ASSISTANT_MAX_CONCURRENT_TURNS
+        value: "1"
+      # Seed realistic sample data for General Store
+      - key: SEED_DEMO_DATA
+        value: "1"
+      # --- Email ---
+      # PREFERRED on Render: Brevo over HTTPS. Render's free tier blocks
+      # outbound SMTP ports (25/465/587), so the Gmail SMTP vars below will
+      # time out here — set BREVO_API_KEY and the app uses Brevo instead.
+      # --- Gmail SMTP (non-secret config; used only if BREVO_API_KEY unset) ---
+      - key: EMAIL_HOST
+        value: smtp.gmail.com
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_USE_TLS
+        value: "1"
+      # --- Secrets: set these values in the Render dashboard (sync: false
+      #     keeps them OUT of git; blueprint only declares that they exist).
+      #     DEFAULT_FROM_EMAIL must equal your verified Brevo sender address. ---
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      # --- Optional: Cloudflare R2 media storage (leave unset to use local FS) ---
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_ENDPOINT
+        sync: false
+      - key: R2_ACCESS_KEY
+        sync: false
+      - key: R2_SECRET_KEY
+        sync: false
+      - key: R2_CUSTOM_DOMAIN
+        sync: false
 
-databases:
-  - name: mera-hisaab-db
-    databaseName: mera_hisaab
-    user: mera_hisaab
+  # Free Redis (Key Value) instance — internal connections only.
+  - type: redis
+    name: mera-hisaab-redis
     plan: free
+    ipAllowList: []
+
+# NOTE: No `databases:` block here on purpose. The previous Render free Postgres
+# (`mera-hisaab-db`) expired and was deleted after ~30 days, taking its data with
+# it. Postgres is now an EXTERNAL persistent provider (Neon/Supabase) wired via
+# the DATABASE_URL secret set in the Render dashboard (see envVars above).
