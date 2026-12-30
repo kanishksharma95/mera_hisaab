@@ -129,7 +129,7 @@ if env("DATABASE_URL", default=""):
         "default": env.db("DATABASE_URL")
     }
     DATABASES["default"]["CONN_MAX_AGE"] = env.int("POSTGRES_CONN_MAX_AGE", default=60)
-elif env("USE_SQLITE"):
+elif env.bool("USE_SQLITE", default=False):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
