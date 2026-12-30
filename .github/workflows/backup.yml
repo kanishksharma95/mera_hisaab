@@ -61,7 +61,12 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-18
-          pg_dump --version
+          # Installing the package is not enough: /usr/bin/pg_dump is Debian's
+          # pg_wrapper, which dispatches to the DEFAULT cluster version (16
+          # on this image), so `pg_dump` still ran as 16.16 and aborted on the
+          # 18.7 server. Put the real versioned binary ahead of it on PATH.
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/18/bin/pg_dump --version
 
       - name: Dump the database
         env:
@@ -72,6 +77,7 @@ jobs:
           echo "STAMP=$STAMP" >> "$GITHUB_ENV"
           # --no-owner/--no-acl so the dump restores into any role, which is
           # what you want at 3am on a fresh database.
+          pg_dump --version   # must report 18.x, not Debian's wrapper
           pg_dump "$DATABASE_URL" \
             --no-owner --no-acl --clean --if-exists \
             | gzip -9 > "mera-hisaab-$STAMP.sql.gz"
