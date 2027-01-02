@@ -21,6 +21,10 @@
         <span class="input-group-text"><i class="bi bi-upc-scan"></i></span>
         <input type="search" id="posSearch" class="form-control form-control-lg"
                placeholder="{% trans 'Search or scan product…' %}" autocomplete="off" autofocus>
+        <button type="button" id="posScanBtn" class="btn btn-outline-primary d-none"
+                title="{% trans 'Scan with camera' %}" aria-label="{% trans 'Scan with camera' %}">
+          <i class="bi bi-camera-fill"></i>
+        </button>
       </div>
     </div>
 
@@ -152,6 +156,41 @@
     </div>
   </div>
 </div>
+
+<!-- Camera barcode scanner. Hidden unless BarcodeDetector is available;
+     the button that opens it is revealed by JS only on supported browsers. -->
+<div id="posScanOverlay" class="mh-scan-overlay d-none">
+  <div class="mh-scan-box">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <span class="fw-semibold text-white"><i class="bi bi-upc-scan me-1"></i>{% trans "Scan barcode" %}</span>
+      <button type="button" id="posScanClose" class="btn btn-sm btn-light">{% trans "Done" %}</button>
+    </div>
+    <div class="mh-scan-video-wrap">
+      <video id="posScanVideo" playsinline muted autoplay></video>
+      <div class="mh-scan-reticle"></div>
+    </div>
+    <div id="posScanStatus" class="small text-white-50 mt-2 text-center">
+      {% trans "Point the camera at a barcode" %}
+    </div>
+  </div>
+</div>
+
+<style>
+  .mh-scan-overlay {
+    position: fixed; inset: 0; z-index: 1080;
+    background: rgba(0,0,0,.85);
+    display: flex; align-items: center; justify-content: center; padding: 1rem;
+  }
+  .mh-scan-overlay.d-none { display: none !important; }
+  .mh-scan-box { width: 100%; max-width: 480px; }
+  .mh-scan-video-wrap { position: relative; border-radius: .5rem; overflow: hidden; background: #000; }
+  .mh-scan-video-wrap video { width: 100%; height: auto; display: block; }
+  .mh-scan-reticle {
+    position: absolute; left: 8%; right: 8%; top: 38%; height: 24%;
+    border: 2px solid rgba(255,255,255,.9); border-radius: .35rem;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,.25);
+  }
+</style>
 {% endblock %}
 
 {% block extra_js %}
@@ -575,6 +614,112 @@
       })
       .catch(() => { err.textContent = "{% trans 'Network error. Try again.' %}"; err.classList.remove("d-none"); btn.disabled = false; });
   });
+
+  // ---- Camera barcode scanning -------------------------------------------
+  // Purely additive. It does not parse or cart anything itself: it only turns
+  // a camera frame into a string and hands that to handleBarcodeScan(), the
+  // same function the USB/HID scanner and the Enter key already use. So the
+  // lookup, the exact-match rule, the beep and addToCart stay in one place.
+  (function initCameraScanner() {
+    const BD = window.BarcodeDetector;
+    const md = navigator.mediaDevices;
+    // Chrome on Android has BarcodeDetector; iOS Safari and desktop Firefox do
+    // not. Leave the button hidden there rather than show one that cannot work.
+    if (!BD || !md || !md.getUserMedia) return;
+
+    const btn = $("posScanBtn");
+    const overlay = $("posScanOverlay");
+    const video = $("posScanVideo");
+    const statusEl = $("posScanStatus");
+    if (!btn || !overlay || !video) return;
+
+    const WANTED = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"];
+    let stream = null, detector = null, timer = null, busy = false;
+    let lastCode = "", lastAt = 0;
+
+    btn.classList.remove("d-none");
+
+    function setStatus(text, cls) {
+      statusEl.className = "small mt-2 text-center " + (cls || "text-white-50");
+      statusEl.textContent = text;
+    }
+
+    function stopScan() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      // Releasing every track matters: miss one and the phone's camera light
+      // stays on after the overlay closes.
+      video.srcObject = null;
+      overlay.classList.add("d-none");
+      $("posSearch").focus();
+    }
+
+    async function tick() {
+      if (!stream) return;
+      if (!busy) {
+        busy = true;
+        try {
+          const found = await detector.detect(video);
+          const code = found && found.length ? String(found[0].rawValue || "").trim() : "";
+          if (code) {
+            const now = Date.now();
+            // One barcode sits in front of the lens for many frames. Without
+            // this guard a single item lands in the cart a dozen times.
+            if (code !== lastCode || now - lastAt > 1500) {
+              lastCode = code; lastAt = now;
+              const before = cart.reduce((n, l) => n + Number(l.qty || 0), 0);
+              await handleBarcodeScan(code);   // existing: looks up, beeps, carts
+              const after = cart.reduce((n, l) => n + Number(l.qty || 0), 0);
+              if (after > before) {
+                setStatus("{% trans 'Added' %} · " + code, "text-success fw-semibold");
+              } else {
+                setStatus("{% trans 'Not found' %} · " + code, "text-warning fw-semibold");
+              }
+            }
+          }
+        } catch (e) { /* a frame that cannot be decoded is normal */ }
+        busy = false;
+      }
+      // Stays open after a hit so a shopkeeper can scan a whole basket without
+      // reopening the camera for every item.
+      timer = setTimeout(tick, 150);
+    }
+
+    async function startScan() {
+      try {
+        if (!detector) {
+          let formats = WANTED;
+          try {
+            const ok = await BD.getSupportedFormats();
+            const filtered = WANTED.filter(f => ok.includes(f));
+            if (filtered.length) formats = filtered;
+          } catch (e) { /* fall back to asking for all of WANTED */ }
+          detector = new BD({ formats: formats });
+        }
+        overlay.classList.remove("d-none");
+        setStatus("{% trans 'Point the camera at a barcode' %}");
+        stream = await md.getUserMedia({
+          video: { facingMode: { ideal: "environment" } }, audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        lastCode = ""; lastAt = 0;
+        tick();
+      } catch (e) {
+        stopScan();
+        const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
+        alert(denied
+          ? "{% trans 'Camera permission was refused. Allow camera access to scan.' %}"
+          : "{% trans 'Could not start the camera on this device.' %}");
+      }
+    }
+
+    btn.addEventListener("click", startScan);
+    $("posScanClose").addEventListener("click", stopScan);
+    // Leaving the page or backgrounding the app must not keep the camera alive.
+    document.addEventListener("visibilitychange", () => { if (document.hidden && stream) stopScan(); });
+    window.addEventListener("pagehide", stopScan);
+  })();
 
   updateCustomerUi();
   search();  // initial product list

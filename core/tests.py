@@ -108,6 +108,19 @@ class SecurityHardeningTests(TestCase):
         self.assertIn("Permissions-Policy", resp)
         self.assertIn("Referrer-Policy", resp)
 
+    def test_permissions_policy_allows_the_camera_and_microphone(self):
+        """`camera=()` silently kills POS barcode scanning.
+
+        The browser rejects getUserMedia with "Permissions policy violation"
+        and never shows a permission prompt, so it reads as a broken feature
+        rather than a blocked one — hard to diagnose and easy to reintroduce
+        while tightening headers. Same for the microphone, which AI Sahayak's
+        voice input needs.
+        """
+        policy = self.client.get("/healthz/")["Permissions-Policy"]
+        self.assertIn("camera=(self)", policy)
+        self.assertIn("microphone=(self)", policy)
+
     def test_security_headers_can_be_disabled_via_settings(self):
         with self.settings(CONTENT_SECURITY_POLICY="", PERMISSIONS_POLICY=""):
             resp = self.client.get("/healthz/")

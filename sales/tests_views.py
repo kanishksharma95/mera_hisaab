@@ -45,6 +45,27 @@ class PosViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(PaymentMethod.objects.for_business(self.business).exists())
 
+    def test_pos_ships_the_camera_scanner_wired_to_the_existing_handler(self):
+        """The camera is only a new input into handleBarcodeScan, not a second
+        code path: if it ever stops calling that, the lookup, the duplicate
+        guard, the beep and addToCart are all silently bypassed."""
+        html = self.client.get(reverse("sales:pos")).content.decode()
+        self.assertIn('id="posScanBtn"', html)
+        self.assertIn('id="posScanVideo"', html)
+        # Ships hidden; JS reveals it only where BarcodeDetector exists.
+        self.assertIn('id="posScanBtn" class="btn btn-outline-primary d-none"', html)
+        self.assertIn("window.BarcodeDetector", html)
+        self.assertIn("await handleBarcodeScan(code)", html)
+        # The camera must be released, or the phone's camera light stays on.
+        self.assertIn("getTracks().forEach(t => t.stop())", html)
+
+    def test_keyboard_barcode_path_is_untouched_by_the_camera_work(self):
+        """USB/HID scanners already worked. That path must keep working."""
+        html = self.client.get(reverse("sales:pos")).content.decode()
+        self.assertIn("async function handleBarcodeScan(code)", html)
+        self.assertIn('if (e.key === "Enter")', html)
+        self.assertIn("scanBuffer", html)
+
     def test_search_returns_only_own_products(self):
         resp = self.client.get(reverse("sales:pos_search"), {"q": "Milk"})
         data = resp.json()

@@ -299,12 +299,16 @@ CONTENT_SECURITY_POLICY = env(
         "form-action 'self'"
     ),
 )
-# `microphone=(self)` is required for AI Sahayak voice input (Web Speech API).
-# The browser still asks the user for permission; this only stops the header
-# from blocking the prompt outright. Override via PERMISSIONS_POLICY to disable.
+# `microphone=(self)` is required for AI Sahayak voice input (Web Speech API),
+# and `camera=(self)` for scanning barcodes in the POS. The browser still asks
+# the user for permission; this only stops the header from blocking the prompt
+# outright. With `camera=()` the POS scanner fails with "Permissions policy
+# violation: camera is not allowed in this document" and no prompt ever
+# appears, which reads like a broken feature rather than a blocked one.
+# Override via PERMISSIONS_POLICY to disable.
 PERMISSIONS_POLICY = env(
     "PERMISSIONS_POLICY",
-    default="camera=(), microphone=(self), geolocation=()",
+    default="camera=(self), microphone=(self), geolocation=()",
 )
 
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
