@@ -1,5 +1,5 @@
 {% extends "layouts/app_base.html" %}
-{% load i18n %}
+{% load i18n static %}
 
 {% block title %}{% trans "New Sale" %}{% endblock %}
 
@@ -623,9 +623,12 @@
   (function initCameraScanner() {
     const BD = window.BarcodeDetector;
     const md = navigator.mediaDevices;
-    // Chrome on Android has BarcodeDetector; iOS Safari and desktop Firefox do
-    // not. Leave the button hidden there rather than show one that cannot work.
-    if (!BD || !md || !md.getUserMedia) return;
+    // A camera is the only hard requirement. Decoding has two paths: the
+    // browser's own BarcodeDetector where it exists (Chrome on Android), and
+    // a lazily fetched ZXing build everywhere else (iOS Safari, Firefox,
+    // Chrome on Windows). Without the fallback the button had to stay hidden
+    // on every desktop, which also meant it could not be tested locally.
+    if (!md || !md.getUserMedia) return;
 
     const btn = $("posScanBtn");
     const overlay = $("posScanOverlay");
@@ -633,11 +636,94 @@
     const statusEl = $("posScanStatus");
     if (!btn || !overlay || !video) return;
 
+    const ZXING_URL = "{% static 'vendor/zxing/zxing.min.js' %}";
     const WANTED = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"];
-    let stream = null, detector = null, timer = null, busy = false;
+    let stream = null, detector = null, zxing = null, canvas = null, cctx = null;
+    let timer = null, busy = false, zxingFaultLogged = false;
     let lastCode = "", lastAt = 0;
 
     btn.classList.remove("d-none");
+
+    // ZXing is 354 KB, so it is fetched on the first scan and only where the
+    // native API is missing — Android users never download it.
+    function loadZxing() {
+      return new Promise((resolve, reject) => {
+        if (window.ZXing) return resolve();
+        const el = document.createElement("script");
+        el.src = ZXING_URL;
+        el.onload = () => resolve();
+        el.onerror = () => reject(new Error("zxing failed to load"));
+        document.head.appendChild(el);
+      });
+    }
+
+    async function buildDecoder() {
+      if (BD) {
+        let formats = WANTED;
+        try {
+          const ok = await BD.getSupportedFormats();
+          const filtered = WANTED.filter(f => ok.includes(f));
+          if (filtered.length) formats = filtered;
+        } catch (e) { /* fall back to asking for all of WANTED */ }
+        detector = new BD({ formats: formats });
+        return "native";
+      }
+      await loadZxing();
+      const Z = window.ZXing;
+      const hints = new Map();
+      // Restrict to retail symbologies: scanning every format ZXing knows is
+      // markedly slower per frame, and a kirana shelf has none of the rest.
+      hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [
+        Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8,
+        Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E,
+        Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF,
+      ]);
+      // Low-level reader on purpose. BrowserMultiFormatReader has no
+      // decodeFromCanvas in 0.23 — calling it throws a TypeError that looks
+      // exactly like "no barcode in frame" once caught.
+      const reader = new Z.MultiFormatReader();
+      reader.setHints(hints);
+      zxing = { reader: reader, hints: hints };
+      canvas = document.createElement("canvas");
+      cctx = canvas.getContext("2d", { willReadFrequently: true });
+      return "zxing";
+    }
+
+    // One interface over both decoders, so the scan loop below never branches.
+    async function detectCode() {
+      if (detector) {
+        const found = await detector.detect(video);
+        return found && found.length ? String(found[0].rawValue || "").trim() : "";
+      }
+      if (!zxing || !video.videoWidth) return "";
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      cctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const Z = window.ZXing;
+      const source = new Z.HTMLCanvasElementLuminanceSource(canvas);
+      const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(source));
+      try {
+        const res = zxing.reader.decode(bitmap, zxing.hints);
+        return res ? String(res.getText() || "").trim() : "";
+      } catch (e) {
+        // A frame with no readable barcode is the normal case. Anything else
+        // is a real fault: swallowing it once cost an afternoon, because a
+        // missing method reads identically to an unreadable frame.
+        // instanceof, not e.name: the minified build renames these classes to
+        // single letters, so NotFoundException arrives as name "N" and a name
+        // check would report every empty frame as a scanner fault.
+        if (e instanceof Z.NotFoundException ||
+            e instanceof Z.FormatException ||
+            e instanceof Z.ChecksumException) return "";
+        const name = e && e.name ? e.name : "unknown";
+        if (!zxingFaultLogged) {
+          zxingFaultLogged = true;
+          console.error("barcode decoder fault:", e);
+          setStatus("{% trans 'Scanner error' %} · " + name, "text-danger fw-semibold");
+        }
+        return "";
+      }
+    }
 
     function setStatus(text, cls) {
       statusEl.className = "small mt-2 text-center " + (cls || "text-white-50");
@@ -659,8 +745,7 @@
       if (!busy) {
         busy = true;
         try {
-          const found = await detector.detect(video);
-          const code = found && found.length ? String(found[0].rawValue || "").trim() : "";
+          const code = await detectCode();
           if (code) {
             const now = Date.now();
             // One barcode sits in front of the lens for many frames. Without
@@ -681,22 +766,18 @@
         busy = false;
       }
       // Stays open after a hit so a shopkeeper can scan a whole basket without
-      // reopening the camera for every item.
-      timer = setTimeout(tick, 150);
+      // reopening the camera for every item. ZXing decodes in JS and costs
+      // more per frame than the native detector, so it gets a slower cadence.
+      timer = setTimeout(tick, detector ? 150 : 250);
     }
 
     async function startScan() {
       try {
-        if (!detector) {
-          let formats = WANTED;
-          try {
-            const ok = await BD.getSupportedFormats();
-            const filtered = WANTED.filter(f => ok.includes(f));
-            if (filtered.length) formats = filtered;
-          } catch (e) { /* fall back to asking for all of WANTED */ }
-          detector = new BD({ formats: formats });
-        }
         overlay.classList.remove("d-none");
+        if (!detector && !zxing) {
+          setStatus("{% trans 'Starting scanner…' %}");
+          await buildDecoder();
+        }
         setStatus("{% trans 'Point the camera at a barcode' %}");
         stream = await md.getUserMedia({
           video: { facingMode: { ideal: "environment" } }, audio: false
@@ -708,9 +789,12 @@
       } catch (e) {
         stopScan();
         const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
+        const noLib = e && String(e.message || "").indexOf("zxing") > -1;
         alert(denied
           ? "{% trans 'Camera permission was refused. Allow camera access to scan.' %}"
-          : "{% trans 'Could not start the camera on this device.' %}");
+          : noLib
+            ? "{% trans 'Scanner could not load. Check your connection and try again.' %}"
+            : "{% trans 'Could not start the camera on this device.' %}");
       }
     }
 

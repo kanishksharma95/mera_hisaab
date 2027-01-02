@@ -56,6 +56,15 @@ class PosViewTests(TestCase):
         self.assertIn('id="posScanBtn" class="btn btn-outline-primary d-none"', html)
         self.assertIn("window.BarcodeDetector", html)
         self.assertIn("await handleBarcodeScan(code)", html)
+        # Fallback decoder for browsers with no native BarcodeDetector
+        # (iOS Safari, Firefox, Chrome on Windows). Referenced but never
+        # loaded up front: pulling 354 KB on every POS open would punish the
+        # Android users who do not need it.
+        # Match without the extension: ManifestStaticFilesStorage rewrites
+        # this to zxing.min.<hash>.js in production.
+        self.assertIn("vendor/zxing/zxing.min", html)
+        self.assertIn("loadZxing", html)
+        self.assertNotIn('<script src="/static/vendor/zxing', html)
         # The camera must be released, or the phone's camera light stays on.
         self.assertIn("getTracks().forEach(t => t.stop())", html)
 

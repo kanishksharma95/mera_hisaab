@@ -8,6 +8,9 @@ const ASSETS_TO_CACHE = [
   '/static/vendor/bootstrap/bootstrap.bundle.min.js',
   '/static/vendor/bootstrap-icons/bootstrap-icons.min.css',
   '/static/vendor/htmx/htmx.min.js',
+  // Barcode fallback decoder. Cached so the POS keeps scanning on a dead
+  // connection; browsers with a native BarcodeDetector never request it.
+  '/static/vendor/zxing/zxing.min.js',
   '/static/icons/icon.svg',
   '/static/manifest.json'
 ];
